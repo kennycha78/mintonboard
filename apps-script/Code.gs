@@ -1,0 +1,60 @@
+// 민턴보드 데이터를 구글시트에 저장·공유하는 Apps Script 웹앱
+// 아래 비밀번호를 운영진끼리 정한 값으로 바꾼 뒤 배포하세요.
+const PASSWORD = '여기에_비밀번호';
+
+function doPost(e) {
+  const q = JSON.parse(e.postData.contents || '{}');
+  if (q.pw !== PASSWORD) return out({ ok: false, err: 'pw' });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = dataSheet();
+    const ver = Number(sh.getRange('A1').getValue()) || 0;
+    const read = () => ({
+      ok: true, ver,
+      m: JSON.parse(sh.getRange('A2').getValue() || '[]'),
+      s: JSON.parse(sh.getRange('A3').getValue() || 'null')
+    });
+    if (q.op === 'get') {
+      if (q.ver === ver) return out({ ok: true, same: true, ver });
+      return out(read());
+    }
+    if (q.op === 'put') {
+      if (q.ver !== ver) { const r = read(); r.ok = false; r.err = 'conflict'; return out(r); }
+      const mj = JSON.stringify(q.m || []);
+      const changed = sh.getRange('A2').getValue() !== mj;
+      sh.getRange('A1:A3').setValues([[ver + 1], [mj], [JSON.stringify(q.s || null)]]);
+      if (changed) writeMembers(q.m || []);
+      return out({ ok: true, ver: ver + 1 });
+    }
+    return out({ ok: false, err: 'op' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet() {
+  return out({ ok: true, hello: '민턴보드' });
+}
+
+// 게임판 데이터는 숨김 시트 _data에 보관
+function dataSheet() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('_data');
+  if (!sh) { sh = ss.insertSheet('_data'); sh.getRange('A1').setValue(0); sh.hideSheet(); }
+  return sh;
+}
+
+// 운영진이 보기 쉽게 회원명단 탭에도 그대로 적어둠 (보기 전용)
+function writeMembers(m) {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName('회원명단(보기용)') || ss.insertSheet('회원명단(보기용)');
+  sh.clearContents();
+  const rows = [['이름', '급수', '세부 실력', '성별', '운영진', '게스트']].concat(
+    m.map(p => [p.name, p.grade, p.lv || '', p.gender === 'F' ? '여' : '남', p.staff ? 'O' : '', p.guest ? 'O' : '']));
+  sh.getRange(1, 1, rows.length, 6).setValues(rows);
+}
+
+function out(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}

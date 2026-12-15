@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>민턴보드</title>
+<meta name="claude:search" content="배드민턴 동호회 모임에서 코트별로 4명씩 게임을 자동으로 짜주는 게임판 보드입니다. 출석 체크, 게스트 추가, 중간 퇴장, 친목모드와 시합모드, 다음 게임 대기열과 수동 교체를 지원합니다. 초록 코트 그림 위에 이름표가 놓이고, 친 게임 수에 따라 이름 바탕색이 흰색에서 빨강으로 바뀝니다. 게임판, 대진표, 로테이션 보드와 비슷합니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f2ec,#0c1411);--ink:light-dark(#16201c,#e8eee9);--mut:light-dark(#5d6a64,#9fb0a8);--card:light-dark(#fff,#16211d);--line:light-dark(#dcdcd3,#2a3832);--hd:#0b4d3d;--court:#13795f;--court2:#0f6a53;--acc:#ffd23f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 14px;background:var(--card);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{font-size:16px;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+header{background:var(--hd);color:#fff;padding:12px 20px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+header h1{margin:0;font-size:32px;line-height:1.05;font-weight:900;letter-spacing:-.5px}
+header .meta{color:#bfe3d6;font-size:15px}
+header .sp{flex:1}
+header button{background:#ffffff1a;border-color:#ffffff33;color:#fff;font-weight:500}
+.seg{display:flex;background:#00000033;border-radius:12px;padding:3px}
+.seg button{border:0;background:none;color:#cfe9df;min-height:40px}
+.seg button.on{background:var(--acc);color:#1b1b1b;font-weight:700}
+.note{background:var(--acc);color:#1b1b1b;padding:10px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.note button{background:#1b1b1b;color:#fff;border:0;min-height:38px}
+.hint{background:#1b1b1b;color:var(--acc);padding:10px 20px;font-weight:700;display:flex;gap:12px;align-items:center}
+.hint button{min-height:36px;background:var(--acc);color:#1b1b1b;border:0}
+main{display:grid;gap:18px;padding:18px 20px;max-width:1600px;margin:auto}
+@media(min-width:1000px){main{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}}
+.courts{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.court{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:grid;gap:10px}
+.ch{display:flex;align-items:center;gap:10px}
+.ch b{font-size:22px;font-weight:900}
+.tm{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mut);font-weight:700}
+.tm.late{color:#d9480f}
+.field{background:var(--court);border:3px solid #fff;border-radius:6px;display:grid;grid-template-columns:minmax(0,1fr) 10px minmax(0,1fr);min-height:170px;box-shadow:inset 0 0 0 10px var(--court2),inset 0 0 0 12px #ffffffaa}
+.half{display:grid;gap:8px;align-content:center;padding:18px 14px}
+.net{background:repeating-linear-gradient(#fff 0 6px,transparent 6px 10px);width:3px;margin:auto;height:100%}
+.empty{color:#e2f5ee;grid-column:1/-1;display:grid;place-items:center;font-size:18px}
+.end{background:var(--hd);color:#fff;border:0;font-size:19px;font-weight:700;min-height:52px}
+.fill{background:var(--acc);color:#1b1b1b;border:0;font-weight:700;min-height:52px;font-size:18px}
+.chip{display:flex;align-items:center;gap:6px;justify-content:space-between;width:100%;min-height:48px;padding:6px 12px;border-radius:10px;border:2px solid #0000;color:#16201c;font-weight:700;font-size:20px;text-align:left;box-shadow:0 1px 0 #0002}
+.chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:70%}
+.chip small{font-size:13px;font-weight:500;color:#3d4a44;text-align:right}
+.chip.sel{border-color:var(--acc);outline:3px solid #1b1b1b;outline-offset:-5px}
+.chip.out{opacity:.55;text-decoration:line-through}
+.c0{background:#fff}.c2{background:#c9f0b0}.c3{background:#ffe45c}.c4{background:#ffad4d}.c5{background:#ff6b6b}
+.side{display:grid;gap:16px;align-content:start}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:10px}
+.box h2{margin:0;font-size:20px;display:flex;align-items:center;gap:8px}
+.box h2 span{color:var(--mut);font-size:15px;font-weight:500}
+.q{border-radius:12px;padding:10px;background:light-dark(#eef6f2,#1c2b25);display:grid;gap:8px}
+.q .qh{display:flex;align-items:center;gap:8px;font-weight:700}
+.q .qh button{margin-left:auto;min-height:36px;font-size:14px}
+.qv{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
+.qv .t{display:grid;gap:6px}.qv i{font-style:normal;font-weight:900;color:var(--mut)}
+.qv .chip{font-size:17px;min-height:42px}
+.wait{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.wait .chip{font-size:17px;min-height:46px}
+.legend{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;color:var(--mut);align-items:center}
+.legend span{padding:2px 10px;border-radius:20px;color:#16201c;border:1px solid #0002}
+#ov{position:fixed;inset:0;background:#000a;display:none;align-items:start;justify-content:center;padding:4vh 12px;overflow:auto;z-index:9}
+#ov.on{display:flex}
+.pn{background:var(--bg);border-radius:18px;width:min(100%,960px);padding:18px;display:grid;gap:14px}
+.pn h2{margin:0;font-size:26px;display:flex;align-items:center;gap:10px}
+.pn h2 button{margin-left:auto}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.mb{min-height:52px;text-align:left;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.mb.on{background:var(--hd);color:#fff;border-color:var(--hd)}
+.mb.off{background:light-dark(#e2e2db,#26302c);color:var(--mut)}
+.mb small{font-weight:500;opacity:.8;font-size:13px}
+table{border-collapse:collapse;width:100%}
+td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left}
+th{font-size:14px;color:var(--mut);font-weight:500}
+textarea{width:100%;min-height:120px}
+.scroll{overflow-x:auto}
+.pri{background:var(--hd);color:#fff;border:0;font-weight:700}
+.danger{background:#c92a2a;color:#fff;border:0}
+.sheet{display:grid;gap:8px}
+.st{font-size:13px;color:#bfe3d6}
+@media(max-width:600px){header h1{font-size:26px}.chip{font-size:17px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.chip,button{transition:background .15s}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <h1>민턴보드</h1>
+  <div class="meta" id="meta">불러오는 중…</div>
+  <div class="sp"></div>
+  <div class="seg" id="mode"><button data-m="f">친목모드</button><button data-m="m">시합모드</button></div>
+  <button data-p="att">출석·게스트</button>
+  <button data-p="pair" id="pairBtn">파트너 지정</button>
+  <button data-p="mem">회원 명단</button>
+  <button data-p="log">기록</button>
+  <button id="undo">되돌리기</button>
+  <button data-p="set">설정</button>
+  <div class="st" id="saveSt"></div>
+</header>
+<div id="note"></div>
+<div id="hint"></div>
+<main>
+  <section class="courts" id="courts"></section>
+  <aside class="side">
+    <div class="box"><h2>다음 게임 <span>코트가 비면 위에서부터 들어갑니다</span></h2><div id="queue"></div></div>
+    <div class="box"><h2>대기 중 <span id="wc"></span></h2><div class="wait" id="wait"></div>
+      <div class="legend">친 게임 수 <span class="c0">0~1</span><span class="c2">2</span><span class="c3">3</span><span class="c4">4</span><span class="c5">5+</span></div></div>
+    <div class="box" id="restBox"><h2>쉬는 중</h2><div class="wait" id="rest"></div></div>
+  </aside>
+</main>
+<div id="ov"><div class="pn" id="pn"></div></div>
+<script>window.MB_CONFIG=window.MB_CONFIG||{api:''};</script>
+<script>
+const GV={A:4,B:3,C:2,D:1};   // 급수 점수. 급수를 세분화하면 여기에 추가 (예: 'A+':4.5)
+const HIGH=3;                  // 이 점수 이상이면 상위(AB)조
+// 세부 실력(B1, B2…)이 있으면 같은 조 안에서 ±0.35 범위로 나눔. 숫자가 작을수록 잘 침
+const gv=p=>{const b=GV[p.grade]??2,m=/^[A-Z](\d)$/.exec(p.lv||'');return m?b+0.35-(Math.min(5,Math.max(1,+m[1]))-1)*0.175:b;};
+const isHigh=p=>(GV[p.grade]??2)>=HIGH;
+const pk=(a,b)=>a<b?a+'|'+b:b+'|'+a;
+
+// 기록(끝난 게임 + 진행 중 + 대기열)으로 개인별 통계 계산
+function stats(S){
+  const st={},tog={},par={},last={};
+  const add=(g,done)=>{
+    const ps=g.p.map(id=>S.mem[id]).filter(Boolean);if(ps.length<4)return;
+    const h=ps.filter(isHigh).length,ty=h===4?'H':h===0?'L':'M';
+    const m=ps.filter(p=>p.gender==='M').length,mixed=m===2&&ps[0].gender!==ps[1].gender;
+    g.p.forEach((id,i)=>{
+      const s=st[id]||(st[id]={done:0,all:0,H:0,M:0,L:0,X:0});
+      s.all++;if(done)s.done++;s[ty]++;if(mixed)s.X++;
+    });
+    for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){
+      const k=pk(g.p[i],g.p[j]);tog[k]=(tog[k]||0)+1;
+      if((i<2)===(j<2))par[k]=(par[k]||0)+1;
+    }
+    g.p.forEach(id=>last[id]=g.p);
+  };
+  S.hist.forEach(g=>add(g,true));
+  S.courts.forEach(g=>g&&add(g,false));
+  S.queue.forEach(g=>add({p:g},false));
+  return {st,tog,par,last};
+}
+
+function busyIds(S){
+  const b=new Set();
+  S.courts.forEach(g=>g&&g.p.forEach(id=>b.add(id)));
+  S.queue.forEach(q=>q.forEach(id=>b.add(id)));
+  return b;
+}
+
+function activePairs(S,T){
+  if(S.mode!=='m')return [];
+  return S.pairs.filter(([a,b])=>(T.par[pk(a,b)]||0)<S.pairTarget);
+}
+
+function cost(q,S,T,rank,minE,pairs,noise){
+  const P=q.map(id=>S.mem[id]),z={done:0,all:0,H:0,M:0,L:0,X:0};
+  const s=q.map(id=>T.st[id]||z);
+  let c=0;
+  // 1) 공평성: 적게 친 사람, 오래 기다린 사람 우선
+  q.forEach((id,i)=>{c+=(eff(S,T,id)-minE)*16+rank[id];});
+  // 2) 실력 균형: 팀 합 차이, 같은 조합(AC vs AC) 선호
+  const t1=gv(P[0])+gv(P[1]),t2=gv(P[2])+gv(P[3]);
+  c+=Math.abs(t1-t2)*8;
+  const sig=(a,b)=>[a.grade,b.grade].sort().join('');
+  if(sig(P[0],P[1])!==sig(P[2],P[3]))c+=3;
+  // 3) 상위조/하위조 게임 비율
+  const h=P.filter(isHigh).length,ty=h===4?'H':h===0?'L':'M';
+  P.forEach((p,i)=>{
+    const x=s[i];
+    if(isHigh(p)){if(ty==='M')c+=x.H<=x.M?9:2;}
+    else{if(ty==='M'&&x.M>x.L+1)c+=5;if(ty==='L')c+=x.L>=x.M?6:1;}
+  });
+  // 4) 성별: 남복/여복 우선, 혼복은 1게임 정도
+  const m=P.filter(p=>p.gender==='M').length;
+  if(m===2){
+    if(P[0].gender!==P[1].gender)P.forEach((p,i)=>c+=s[i].X>=2?25:s[i].X>=1?12:3);
+    else c+=40;
+  }else if(m===1||m===3)c+=45;
+  // 5) 같은 사람과 반복 방지 (같은 게임 2회까지)
+  const fixed=new Set(pairs.map(([a,b])=>pk(a,b)));
+  for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){
+    const k=pk(q[i],q[j]),same=(i<2)===(j<2);
+    if(same&&fixed.has(k))continue;
+    const t=T.tog[k]||0;c+=t>=2?60:t===1?3:0;
+    if(same){const pc=T.par[k]||0;c+=pc>=1?8:0;}
+    if(T.last[q[i]]&&T.last[q[i]].includes(q[j]))c+=4;
+  }
+  // 6) 운영진은 약한 회원과 파트너
+  [[0,1],[1,0],[2,3],[3,2]].forEach(([a,b])=>{
+    if(P[a].staff&&!P[b].staff)c+=(gv(P[b])-1)*2;
+  });
+  // 7) 시합모드: 지정 파트너는 함께, 따로 치지 않게
+  pairs.forEach(([a,b])=>{
+    const ia=q.indexOf(a),ib=q.indexOf(b);
+    if((ia<0)!==(ib<0))c+=40;
+    else if(ia>=0&&(ia<2)!==(ib<2))c+=40;
+  });
+  if(noise)c+=Math.random()*noise;
+  return c;
+}
+
+// 늦게 온 사람은 출석 시점 평균만큼 보정치를 받아, 혼자 연달아 치지 않게
+function eff(S,T,id){return ((T.st[id]||{}).all||0)+(S.present[id]?.off||0);}
+
+function available(S,T,ex){
+  const b=busyIds(S);
+  return Object.keys(S.present).filter(id=>{
+    const r=S.present[id];return r.on&&!r.rest&&!b.has(id)&&S.mem[id]&&!(ex&&ex.has(id));
+  }).sort((a,b)=>eff(S,T,a)-eff(S,T,b)||S.present[a].wait-S.present[b].wait);
+}
+
+function makeGame(S,opt={}){
+  const T=stats(S),av=available(S,T,opt.ex);
+  if(av.length<4)return null;
+  const pairs=activePairs(S,T);
+  let pool=av.slice(0,10);
+  pairs.forEach(([a,b])=>{
+    if(pool.includes(a)&&!pool.includes(b)&&av.includes(b))pool.push(b);
+    if(pool.includes(b)&&!pool.includes(a)&&av.includes(a))pool.push(a);
+  });
+  const rank={};av.forEach((id,i)=>rank[id]=i);
+  const minE=eff(S,T,av[0]);
+  let best=null,bc=1e9;const n=pool.length;
+  for(let a=0;a<n;a++)for(let b=a+1;b<n;b++)for(let c=b+1;c<n;c++)for(let d=c+1;d<n;d++){
+    const A=pool[a],B=pool[b],C=pool[c],D=pool[d];
+    for(const q of [[A,B,C,D],[A,C,B,D],[A,D,B,C]]){
+      const k=cost(q,S,T,rank,minE,pairs,opt.noise||0);
+      if(k<bc){bc=k;best=q;}
+    }
+  }
+  return best;
+}
+
+function refill(S){
+  while(S.queue.length<S.qLen){const g=makeGame(S);if(!g)break;S.queue.push(g);}
+}
+
+function fillCourt(S,i,now){
+  if(S.courts[i])return;
+  const g=S.queue.length?S.queue.shift():makeGame(S);
+  if(g)S.courts[i]={p:g,t:now};
+  refill(S);
+}
+
+function endCourt(S,i,now){
+  const g=S.courts[i];if(!g)return;
+  S.hist.push({p:g.p,c:i,t:g.t,e:now});
+  g.p.forEach(id=>{if(S.present[id])S.present[id].wait=now;});
+  S.courts[i]=null;
+  fillCourt(S,i,now);
+}
+
+function checkIn(S,id,now){
+  const T=stats(S);
+  const on=Object.keys(S.present).filter(k=>S.present[k].on);
+  const avg=on.length&&S.hist.length?on.reduce((s,k)=>s+((T.st[k]||{}).all||0),0)/on.length:0;
+  S.present[id]={on:true,rest:false,off:Math.floor(avg),wait:now};
+}
+
+
+</script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=()=>Date.now();
+const GR=Object.keys(GV);
+let M=[],S=blank(),sample=false,db=null,undo=[],sel=null,panel=null,loaded=false,useLocal=false,confirmEnd=false;
+const lastW={m:'',s:''};
+
+function blank(){return {mode:'f',present:{},courts:[null,null,null,null],queue:[],hist:[],pairs:[],pairTarget:2,qLen:2,nC:4}}
+function sync(){S.mem=Object.fromEntries(M.map(p=>[p.id,p]));while(S.courts.length<S.nC)S.courts.push(null);}
+const uid=()=>'m'+Math.random().toString(36).slice(2,9);
+const name=id=>S.mem[id]?.name||'?';
+const col=n=>n<=1?'c0':n===2?'c2':n===3?'c3':n===4?'c4':'c5';
+const running=()=>S.courts.some(Boolean);
+
+/* ---------- 샘플 ---------- */
+function loadSample(){
+  const fam='김이박최정강조윤장임한오서신권황안송류홍';
+  const giv=['민준','서연','도윤','지우','하준','서윤','지호','하은','준서','수아','현우','지민','건우','채원','우진','다은','선우','예린','연우','소율','정우','유나','승민','가은','지훈','민서','태윤','은채','시우','예나','동현','수빈','재원','하린','성민','지아','영호','나연','상훈','보람','경수','미정','종혁','혜진','태호','은지','진우','유진','병철','소희'];
+  M=giv.map((g,i)=>({id:'s'+i,name:fam[i%fam.length]+g,grade:'AABBBBCCCCDDDD'[(i*5)%14]||'C',gender:i%2?'F':'M',staff:i===2||i===7}));
+  M.forEach((p,i)=>{if(i%2&&i%3===0)p.gender='M';});
+  S=blank();sync();
+  const t0=now()-52*60000;
+  M.slice(0,30).forEach(p=>checkIn(S,p.id,t0));
+  for(let i=0;i<4;i++)fillCourt(S,i,t0);
+  const ends=[13,14.5,12.5,15].map(m=>t0+m*60000);
+  for(;;){const i=ends.indexOf(Math.min(...ends));if(ends[i]>now()-3*60000)break;endCourt(S,i,ends[i]);ends[i]+=(12+Math.random()*3)*60000;}
+  sample=true;
+}
+
+/* ---------- 저장 ---------- */
+function pack(){const {mem,...r}=S;return r;}
+function act(fn){
+  undo.push(JSON.stringify({M,S:pack()}));if(undo.length>30)undo.shift();
+  fn();sync();sample=sample&&!fn.real;if(sheet&&!sample)pend.push(fn);if(!sample)persist();render();
+}
+let ptimer=null;
+function persist(){clearTimeout(ptimer);ptimer=setTimeout(write,300);}
+let wq=Promise.resolve();
+function write(){
+  const m=JSON.stringify(M),s=JSON.stringify(pack());
+  if(sheet){sheetWrite();return;}
+  if(useLocal||!db){try{localStorage.setItem('mintonboard',JSON.stringify({M,S:pack()}));setSt('이 기기에만 저장됨');}catch(e){setSt('저장 안 됨');}return;}
+  wq=wq.then(async()=>{
+    try{
+      if(m!==lastW.m){lastW.m=m;await db.doc('club/members').set({list:M});}
+      if(s!==lastW.s){lastW.s=s;await db.doc('club/session').set({s:pack()});}
+      setSt('저장됨 · 다른 기기와 공유');
+    }catch(e){setSt('저장 실패, 다시 시도하세요');}
+  });
+}
+function setSt(t){$('#saveSt').textContent=t;}
+
+async function initDb(){
+  if(!window.claude){initSheet();return;}
+  const timer=setTimeout(()=>{if(!loaded)fallback();},10000);
+  try{db=window.claude?await window.claude.use('db'):null;}catch(e){db=null;}
+  if(!db){clearTimeout(timer);fallback();return;}
+  let gm=null,gs;
+  const first=()=>{
+    if(loaded||gm===null||gs===undefined)return;
+    clearTimeout(timer);loaded=true;
+    if(!gm.length&&!gs){loadSample();render();return;}
+    M=gm;S=Object.assign(blank(),gs||{});sample=false;sync();render();setSt('저장됨 · 다른 기기와 공유');
+  };
+  const fail=()=>{if(!loaded)fallback();};
+  db.doc('club/members').onSnapshot(sn=>{
+    if(sn.metadata?.hasPendingWrites||(!sn.exists&&sn.metadata?.fromCache))return;
+    const v=sn.exists?(sn.data().list||[]):[],j=JSON.stringify(v);lastW.m=j;
+    if(!loaded){gm=JSON.parse(j);first();return;}
+    if(sn.exists&&j!==JSON.stringify(M)){M=JSON.parse(j);sample=false;render();}
+  },fail);
+  db.doc('club/session').onSnapshot(sn=>{
+    if(sn.metadata?.hasPendingWrites||(!sn.exists&&sn.metadata?.fromCache))return;
+    const v=sn.exists?sn.data().s:null,j=JSON.stringify(v);lastW.s=j;
+    if(!loaded){gs=v?JSON.parse(j):null;first();return;}
+    if(v&&j!==JSON.stringify(pack())){S=Object.assign(blank(),JSON.parse(j));sample=false;render();}
+  },fail);
+}
+/* ---------- 구글시트 저장 (GitHub 버전) ---------- */
+let sheet=null,pend=[],busy=false,again=false;
+function sheetCfg(){let c={};try{c=JSON.parse(localStorage.getItem('mb_sheet')||'{}');}catch(e){}return {url:c.url||(window.MB_CONFIG||{}).api||'',pw:c.pw||''};}
+async function call(body){
+  const r=await fetch(sheet.url,{method:'POST',body:JSON.stringify(Object.assign({pw:sheet.pw},body))});
+  return r.json();
+}
+function adopt(r){M=r.m||[];S=Object.assign(blank(),r.s||{});sheet.ver=r.ver;sample=false;sync();}
+async function initSheet(){
+  const c=sheetCfg();
+  if(!c.url||!c.pw){fallback();setSt(c.url?'설정에서 비밀번호를 넣어주세요':'설정에서 구글시트를 연결해 주세요');return;}
+  sheet={url:c.url,pw:c.pw,ver:-1};setSt('구글시트에 연결 중…');
+  let r;try{r=await call({op:'get'});}catch(e){r={ok:false,err:'net'};}
+  if(!r.ok){sheet=null;fallback();setSt(r.err==='pw'?'비밀번호가 맞지 않아요':'구글시트에 연결하지 못했어요');return;}
+  loaded=true;
+  if(!(r.m||[]).length&&!r.s){sheet.ver=r.ver;loadSample();}else adopt(r);
+  render();setSt('저장됨 · 구글시트 공유');
+  setInterval(poll,4000);
+}
+async function poll(){
+  if(!sheet||busy||pend.length||document.visibilityState!=='visible')return;
+  try{const r=await call({op:'get',ver:sheet.ver});if(r.ok&&!r.same&&!busy&&!pend.length){adopt(r);render();}}catch(e){}
+}
+async function sheetWrite(){
+  if(busy){again=true;return;}busy=true;
+  const fns=pend;pend=[];
+  try{
+    let r=await call({op:'put',ver:sheet.ver,m:M,s:pack()});
+    if(!r.ok&&r.err==='conflict'){
+      // 다른 기기가 먼저 저장했으면 최신 상태에 내 동작을 다시 적용
+      adopt(r);fns.forEach(f=>{try{f();}catch(e){}});sync();
+      r=await call({op:'put',ver:sheet.ver,m:M,s:pack()});render();
+    }
+    if(r.ok){sheet.ver=r.ver;setSt('저장됨 · 구글시트 공유');}
+    else{if(r.m)adopt(r);render();setSt('다른 기기와 겹쳐서 최신 상태로 바꿨어요. 다시 눌러주세요');}
+  }catch(e){pend=fns.concat(pend);setSt('저장 실패 · 인터넷 확인 중');setTimeout(persist,3000);}
+  busy=false;if(again){again=false;sheetWrite();}
+}
+
+function fallback(){
+  if(loaded)return;loaded=true;useLocal=true;
+  let d=null;try{d=JSON.parse(localStorage.getItem('mintonboard')||'null');}catch(e){}
+  if(d&&d.M&&d.M.length){M=d.M;S=Object.assign(blank(),d.S);sync();setSt('이 기기에만 저장됨');}
+  else loadSample();
+  render();
+}
+
+/* ---------- 동작 ---------- */
+function slot(s){return s.w==='c'?S.courts[s.g].p:S.queue[s.g];}
+function swap(a,b){
+  act(()=>{
+    if(b.w==='w'){slot(a)[a.i]=b.id;}
+    else{const A=slot(a),B=slot(b);[A[a.i],B[b.i]]=[B[b.i],A[a.i]];}
+  });
+}
+function replaceQueue(gi,noise){
+  S.queue.splice(gi,1);const g=makeGame(S,{noise});if(g)S.queue.splice(gi,0,g);refill(S);
+}
+function dropFromQueue(id){const gi=S.queue.findIndex(q=>q.includes(id));if(gi>=0)replaceQueue(gi,0);}
+function setOut(id){S.present[id].on=false;dropFromQueue(id);}
+function setRest(id,v){S.present[id].rest=v;if(v)dropFromQueue(id);else{S.present[id].wait=now();if(running())refill(S);}}
+function doIn(id){
+  if(S.present[id]){S.present[id].on=true;S.present[id].rest=false;S.present[id].wait=now();}
+  else checkIn(S,id,now());
+  if(running())refill(S);
+}
+
+/* ---------- 화면 ---------- */
+function chip(id,w,g,i,T){
+  const p=S.mem[id]||{name:'?',grade:''},s=T.st[id]||{},d=s.done||0;
+  const on=sel&&sel.w===w&&sel.g===g&&sel.i===i;
+  const out=S.present[id]&&!S.present[id].on;
+  const tag=[p.grade,p.gender==='F'?'여':'남',p.staff?'운영':'',p.guest?'게스트':''].filter(Boolean).join('·');
+  return `<button class="chip ${col(d)}${on?' sel':''}${out?' out':''}" data-w="${w}" data-g="${g}" data-i="${i}" data-id="${esc(id)}"><span>${esc(p.name)}</span><small>${esc(tag)} · ${d}게임</small></button>`;
+}
+const mins=t=>Math.max(0,Math.floor((now()-t)/60000));
+function render(){
+  sync();const T=stats(S);
+  const on=Object.keys(S.present).filter(k=>S.present[k].on&&S.mem[k]);
+  $('#meta').textContent=`${new Date().toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'short'})} · 출석 ${on.length}명 · 끝난 게임 ${S.hist.length}`;
+  document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
+  $('#pairBtn').style.display=S.mode==='m'?'':'none';
+  $('#undo').disabled=!undo.length;
+  $('#note').innerHTML=sample?`<div class="note"><b>체험용 샘플 명단과 진행 중인 모임입니다.</b> 눌러 보면서 익힌 뒤 실제 명단으로 바꾸세요.<button id="clr">샘플 지우고 시작</button></div>`:'';
+  $('#hint').innerHTML=sel?`<div class="hint" style="flex-wrap:wrap">${esc(name(sel.id))} 님과 바꿀 사람을 누르세요 (대기 중인 사람도 가능)<button id="cancelSel">취소</button><span>또는</span><button data-sx="rest">잠시 쉬기</button><button data-sx="out">오늘 귀가</button></div>`:'';
+  $('#courts').innerHTML=S.courts.slice(0,S.nC).map((g,ci)=>{
+    if(!g)return `<div class="court"><div class="ch"><b>${ci+1}코트</b><span class="tm">비어 있음</span></div><div class="field"><div class="empty">대기 중</div></div><button class="fill" data-fill="${ci}">게임 넣기</button></div>`;
+    const m=mins(g.t);
+    return `<div class="court"><div class="ch"><b>${ci+1}코트</b><span class="tm${m>=15?' late':''}" data-t="${g.t}">${m}분째</span></div>
+    <div class="field"><div class="half">${chip(g.p[0],'c',ci,0,T)}${chip(g.p[1],'c',ci,1,T)}</div><div class="net"></div><div class="half">${chip(g.p[2],'c',ci,2,T)}${chip(g.p[3],'c',ci,3,T)}</div></div>
+    <button class="end" data-end="${ci}">게임 종료</button></div>`;
+  }).join('');
+  const startAll=S.courts.slice(0,S.nC).some(c=>!c);
+  $('#queue').innerHTML=(S.queue.length?S.queue.map((q,gi)=>`<div class="q"><div class="qh">${gi===0?'바로 다음':gi+1+'번째'}<button data-re="${gi}">다시 짜기</button></div>
+    <div class="qv"><div class="t">${chip(q[0],'q',gi,0,T)}${chip(q[1],'q',gi,1,T)}</div><i>VS</i><div class="t">${chip(q[2],'q',gi,2,T)}${chip(q[3],'q',gi,3,T)}</div></div></div>`).join('')
+    :`<p>${on.length<4?'출석한 사람이 4명 이상이면 게임을 짤 수 있습니다.':'코트에 게임을 넣으면 다음 게임이 여기에 미리 짜집니다.'}</p>`)
+    +(startAll&&on.length>=4?`<button class="fill" id="startAll">빈 코트 모두 채우기</button>`:'');
+  const av=available(S,T);
+  $('#wc').textContent=`${av.length}명 · 순서대로`;
+  $('#wait').innerHTML=av.map(id=>chip(id,'w',0,0,T).replace('</small>',` · ${mins(S.present[id].wait)}분 대기</small>`)).join('')||'<p>대기 중인 사람이 없습니다.</p>';
+  const rs=Object.keys(S.present).filter(k=>S.present[k].on&&S.present[k].rest&&S.mem[k]);
+  $('#restBox').style.display=rs.length?'':'none';
+  $('#rest').innerHTML=rs.map(id=>chip(id,'r',0,0,T)).join('');
+  if(panel)openPanel(panel,true);
+}
+
+/* ---------- 명단 일괄 입력 (텍스트·엑셀 공용) ---------- */
+function parseLv(v){const m=/^([A-Z])\s*-?\s*(\d)?$/.exec(String(v??'').trim().toUpperCase());if(!m||!GV[m[1]])return null;return {grade:m[1],lv:m[2]?m[1]+m[2]:''};}
+function upsert(rows){
+  let add=0,up=0;const bad=[],todo=[];
+  rows.forEach(r=>{
+    const n=String(r[0]??'').trim(),g=parseLv(r[1]),sx=String(r[2]??'').trim(),st=String(r[3]??'').trim();
+    if(!n)return;if(!g){bad.push(n);return;}
+    const gen=/^(여|F)/i.test(sx)?'F':/^(남|M)/i.test(sx)?'M':null;
+    const staff=/^(o|ㅇ|y|운영|1|true|예|v)/i.test(st);
+    todo.push({n,g,gen,staff,hasSt:st!==''});
+  });
+  act(Object.assign(()=>{todo.forEach(t=>{
+    const m=M.find(x=>x.name===t.n);
+    if(m){m.grade=t.g.grade;m.lv=t.g.lv;if(t.gen)m.gender=t.gen;if(t.hasSt)m.staff=t.staff;up++;}
+    else{if(!t.gen){bad.push(t.n+'(성별 없음)');return;}M.push({id:uid(),name:t.n,grade:t.g.grade,lv:t.g.lv,gender:t.gen,staff:t.staff});add++;}
+  });},{real:true}));
+  return `${add}명 추가, ${up}명 수정${bad.length?` · 건너뜀: ${bad.join(', ')}`:''}`;
+}
+function loadXlsx(){return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc);});}
+document.addEventListener('change',async e=>{
+  if(e.target.id!=='xls'||!e.target.files[0])return;
+  const f=e.target.files[0];$('#bulkMsg').textContent='읽는 중…';
+  try{
+    await loadXlsx();
+    const wb=XLSX.read(await f.arrayBuffer());const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
+    let ci=[0,1,2,3],start=0;
+    const hi=rows.findIndex(r=>r.some(c=>/이름/.test(String(c))));
+    if(hi>=0){const h=rows[hi].map(String);const f2=re=>h.findIndex(c=>re.test(c));
+      ci=[f2(/이름/),f2(/급수|실력|레벨|등급/),f2(/성별/),f2(/운영/)];start=hi+1;}
+    const msg=upsert(rows.slice(start).map(r=>ci.map(i=>i>=0?r[i]:'')));
+    $('#bulkMsg').textContent=f.name+' · '+msg;
+  }catch(err){$('#bulkMsg').textContent='파일을 읽지 못했어요. 엑셀(.xlsx)이나 CSV 파일인지 확인해 주세요.';}
+});
+
+/* ---------- 패널 ---------- */
+function openPanel(p,keep){
+  panel=p;const T=stats(S);let h='';
+  const close='<button data-close>닫기</button>';
+  if(p==='att'){
+    const f=($('#q')?.value||'').trim();
+    const list=M.filter(m=>!f||m.name.includes(f)).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+    h=`<h2>출석·게스트 ${close}</h2>
+    <p>이름을 누르면 출석, 한 번 더 누르면 퇴장(오늘 귀가)입니다. 늦게 온 사람은 그때까지의 평균 게임 수부터 시작해서 혼자 몰아 치지 않게 합니다.</p>
+    <div class="row"><input id="q" placeholder="이름 검색" value="${esc(f)}"></div>
+    <div class="grid">${list.map(m=>{const r=S.present[m.id];const st=r?(r.on?'on':'off'):'';
+      return `<button class="mb ${st}" data-att="${esc(m.id)}"><span>${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r?' · '+((T.st[m.id]||{}).done||0)+'게임':''}${r&&!r.on?' · 퇴장':''}</small></button>`}).join('')}</div>
+    <h3>게스트 추가</h3>
+    <div class="row"><input id="gn" placeholder="이름"><select id="gg">${GR.map(g=>`<option>${g}</option>`).join('')}</select><select id="gs"><option value="M">남</option><option value="F">여</option></select><button class="pri" id="gAdd">게스트 출석</button></div>`;
+  }
+  if(p==='mem'){
+    h=`<h2>회원 명단 (${M.filter(m=>!m.guest).length}명) ${close}</h2>
+    <p>한 줄에 한 명씩 <b>이름 급수 성별</b>을 적고 추가하세요. 운영진은 끝에 <b>운영</b>을 붙입니다. 예) 홍길동 B2 남 운영</p>
+    <p>급수에 <b>B1, B2</b>처럼 숫자를 붙이면 세부 실력이 됩니다. 숫자가 작을수록 잘 치는 사람이고, 1~5까지 쓸 수 있어요. 세부 실력은 이 화면에만 보이고, 게임판과 기록에는 B조로만 나옵니다. 이미 있는 이름은 새로 추가하지 않고 급수·성별만 바꿉니다.</p>
+    <textarea id="bulk" placeholder="김민준 A 남&#10;이서연 C 여&#10;박도윤 B 남 운영"></textarea>
+    <div class="row"><button class="pri" id="bulkAdd">명단에 추가</button><label class="pri" style="display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;cursor:pointer">엑셀 파일 올리기<input type="file" id="xls" accept=".xlsx,.xls,.csv" style="display:none"></label><span id="bulkMsg"></span></div>
+    <p style="font-size:14px;color:var(--mut)">엑셀은 첫 줄에 <b>이름 · 급수 · 성별 · 운영진</b> 제목을 두고 한 줄에 한 명씩 적으면 됩니다. 운영진 칸은 비우거나 O를 적어요. 성별을 비우면 기존 값을 그대로 둡니다.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>이름</th><th>급수</th><th>세부 실력</th><th>성별</th><th>운영진</th><th></th></tr></thead><tbody>
+    ${M.map(m=>`<tr><td><input data-ed="name" data-id="${esc(m.id)}" value="${esc(m.name)}">${m.guest?' 게스트':''}</td>
+      <td><select data-ed="grade" data-id="${esc(m.id)}">${GR.map(g=>`<option${g===m.grade?' selected':''}>${g}</option>`).join('')}</select></td>
+      <td><input data-ed="lv" data-id="${esc(m.id)}" value="${esc(m.lv||'')}" placeholder="${esc(m.grade)}1" style="width:80px"></td>
+      <td><select data-ed="gender" data-id="${esc(m.id)}"><option value="M"${m.gender==='M'?' selected':''}>남</option><option value="F"${m.gender==='F'?' selected':''}>여</option></select></td>
+      <td><input type="checkbox" data-ed="staff" data-id="${esc(m.id)}"${m.staff?' checked':''} aria-label="운영진"></td>
+      <td><button data-del="${esc(m.id)}">삭제</button></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  if(p==='pair'){
+    const on=Object.keys(S.present).filter(k=>S.present[k].on&&S.mem[k]).sort((a,b)=>name(a).localeCompare(name(b),'ko'));
+    const opt=on.map(id=>`<option value="${esc(id)}">${esc(name(id))} (${esc(S.mem[id].grade)})</option>`).join('');
+    h=`<h2>시합모드 파트너 지정 ${close}</h2>
+    <p>지정한 두 사람은 같은 팀으로, 실력이 맞는 상대와 정해진 게임 수만큼 함께 칩니다. 다 치면 다시 친목 방식으로 섞입니다.</p>
+    <div class="row"><select id="pa">${opt}</select>+<select id="pb">${opt}</select><button class="pri" id="pAdd">파트너 추가</button></div>
+    <div class="row">함께 칠 게임 수 <input id="pt" type="number" min="1" max="6" value="${S.pairTarget}" style="width:80px"></div>
+    <table><thead><tr><th>파트너</th><th>함께 친 게임</th><th></th></tr></thead><tbody>${S.pairs.map(([a,b],i)=>`<tr><td>${esc(name(a))} + ${esc(name(b))}</td><td>${T.par[pk(a,b)]||0} / ${S.pairTarget}</td><td><button data-pdel="${i}">해제</button></td></tr>`).join('')||'<tr><td colspan="3">아직 지정한 파트너가 없습니다.</td></tr>'}</tbody></table>`;
+  }
+  if(p==='log'){
+    const ids=Object.keys(S.present).filter(k=>S.mem[k]).sort((a,b)=>((T.st[b]||{}).done||0)-((T.st[a]||{}).done||0));
+    h=`<h2>오늘 기록 ${close}</h2>
+    <div class="scroll"><table class="stack"><thead><tr><th>이름</th><th>급수</th><th>게임</th><th>AB조끼리</th><th>섞어서</th><th>CD조끼리</th><th>혼복</th></tr></thead><tbody>
+    ${ids.map(id=>{const s=T.st[id]||{},m=S.mem[id];return `<tr><td><span class="chip ${col(s.done||0)}" style="display:inline-flex;width:auto;min-height:0;font-size:16px">${esc(m.name)}</span></td><td>${esc(m.grade)}</td><td>${s.done||0}</td><td>${s.H||0}</td><td>${s.M||0}</td><td>${s.L||0}</td><td>${s.X||0}</td></tr>`}).join('')}
+    </tbody></table></div><p>AB조끼리·섞어서·CD조끼리·혼복 수에는 지금 치는 게임과 다음 게임도 들어 있습니다.</p>
+    <h3>끝난 게임</h3>
+    <table><thead><tr><th>시간</th><th>코트</th><th>대진</th></tr></thead><tbody>${S.hist.slice().reverse().map(g=>`<tr><td>${new Date(g.t).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}</td><td>${g.c+1}</td><td>${esc(name(g.p[0]))}·${esc(name(g.p[1]))} vs ${esc(name(g.p[2]))}·${esc(name(g.p[3]))}</td></tr>`).join('')||'<tr><td colspan="3">아직 없습니다.</td></tr>'}</tbody></table>`;
+  }
+  if(p==='set'){
+    const sc=sheetCfg();
+    h=`<h2>설정 ${close}</h2>
+    ${window.claude?'':`<h3>구글시트 연결</h3><p>운영진 모두 같은 주소와 비밀번호를 넣으면 같은 게임판을 함께 씁니다. 이 기기에만 기억됩니다.</p>
+    <div class="row"><input id="su" placeholder="웹앱 주소 (https://script.google.com/...)" value="${esc(sc.url)}" style="flex:1 1 320px"><input id="sp" type="password" placeholder="비밀번호" value="${esc(sc.pw)}"><button class="pri" id="sheetSave">연결</button></div>`}
+    <div class="row">코트 수 <input id="nc" type="number" min="1" max="8" value="${S.nC}" style="width:80px"> 미리 짜둘 다음 게임 수 <input id="ql" type="number" min="0" max="4" value="${S.qLen}" style="width:80px"><button class="pri" id="setSave">적용</button></div>
+    <div class="row"><button id="reAll">다음 게임 전부 다시 짜기</button></div>
+    <h3>오늘 모임 마감</h3><p>출석, 코트, 기록을 비우고 게스트를 명단에서 뺍니다. 회원 명단은 그대로 남습니다.</p>
+    <div class="row"><button class="danger" id="endDay">${confirmEnd?'정말 마감합니다 (한 번 더 누르기)':'오늘 모임 마감'}</button></div>`;
+  }
+  if(p.startsWith('who:')){
+    const id=p.slice(4),r=S.present[id];
+    h=`<h2>${esc(name(id))} ${close}</h2><div class="sheet">
+      ${r.rest?`<button class="pri" data-x="back">다시 게임 들어가기</button>`:`<button data-x="rest">잠시 쉬기 (게임에서 빼기)</button>`}
+      <button data-x="out">오늘 귀가 (퇴장)</button>
+      ${r.rest?'':`<button data-x="pick">이 사람을 게임에 넣기 (바꿀 자리 고르기)</button>`}</div>`;
+  }
+  const foc=document.activeElement?.id;
+  $('#pn').innerHTML=h;$('#ov').classList.add('on');
+  if(keep&&foc&&$('#'+foc)){const e=$('#'+foc);e.focus();if(e.setSelectionRange&&e.value!=null)try{e.setSelectionRange(e.value.length,e.value.length)}catch(x){}}
+}
+function closePanel(){panel=null;confirmEnd=false;$('#ov').classList.remove('on');}
+
+/* ---------- 이벤트 ---------- */
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(b.id==='clr'){act(Object.assign(()=>{M=[];S=blank();},{real:true}));openPanel('mem');return;}
+  if(d.m){act(()=>{S.mode=d.m;});return;}
+  if(d.p){openPanel(d.p);return;}
+  if(d.close!==undefined){closePanel();return;}
+  if(b.id==='undo'){if(!undo.length)return;const u=JSON.parse(undo.pop());M=u.M;S=Object.assign(blank(),u.S);sel=null;sync();if(!sample)persist();render();return;}
+  if(b.id==='cancelSel'){sel=null;render();return;}
+  if(d.sx&&sel){const s0=sel,id=s0.id;sel=null;
+    act(()=>{
+      if(s0.w==='c'){const sub=available(S,stats(S)).find(x=>x!==id);if(sub){S.courts[s0.g].p[s0.i]=sub;S.courts[s0.g].t=now();}}
+      if(d.sx==='rest')setRest(id,true);else setOut(id);
+    });return;}
+  if(d.end){act(()=>endCourt(S,+d.end,now()));return;}
+  if(d.fill){act(()=>fillCourt(S,+d.fill,now()));return;}
+  if(b.id==='startAll'){act(()=>S.courts.forEach((c,i)=>i<S.nC&&fillCourt(S,i,now())));return;}
+  if(d.re){act(()=>replaceQueue(+d.re,25));return;}
+  if(d.w){
+    if(sel&&sel.pick)return;
+    const t={w:d.w,g:+d.g,i:+d.i,id:d.id};
+    if(d.w==='w'||d.w==='r'){
+      if(sel&&d.w==='w'){const a=sel;sel=null;swap(a,t);return;}
+      openPanel('who:'+d.id);return;
+    }
+    if(!sel){sel=t;render();return;}
+    if(sel.w===t.w&&sel.g===t.g&&sel.i===t.i){sel=null;render();return;}
+    const a=sel;sel=null;swap(a,t);return;
+  }
+  if(d.x){
+    const id=panel.slice(4);
+    if(d.x==='pick'){closePanel();sel={w:'pick',id};pickMode(id);return;}
+    closePanel();
+    act(()=>{if(d.x==='rest')setRest(id,true);if(d.x==='back')setRest(id,false);if(d.x==='out')setOut(id);});return;
+  }
+  if(d.att){const id=d.att,r=S.present[id];act(()=>{if(r&&r.on)setOut(id);else doIn(id);});return;}
+  if(b.id==='gAdd'){
+    const n=$('#gn').value.trim();if(!n)return;
+    act(()=>{const id=uid();M.push({id,name:n,grade:$('#gg').value,gender:$('#gs').value,staff:false,guest:true});sync();doIn(id);});return;
+  }
+  if(b.id==='bulkAdd'){
+    const rows=$('#bulk').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const w=l.split(/[\s,\t]+/);return [w[0],w[1],w[2],/운영/.test(l.slice((w[0]||'').length))?'O':''];});
+    $('#bulkMsg').textContent=upsert(rows);return;
+  }
+  if(d.del){const id=d.del;if(S.courts.some(c=>c&&c.p.includes(id))){b.textContent='코트에서 치는 중';return;}
+    act(()=>{if(S.present[id])setOut(id);delete S.present[id];M=M.filter(m=>m.id!==id);S.pairs=S.pairs.filter(p=>!p.includes(id));});return;}
+  if(b.id==='pAdd'){const a=$('#pa').value,c=$('#pb').value;if(!a||!c||a===c)return;
+    act(()=>{S.pairs=S.pairs.filter(p=>!p.includes(a)&&!p.includes(c));S.pairs.push([a,c]);S.pairTarget=Math.max(1,+$('#pt').value||2);});return;}
+  if(d.pdel){act(()=>S.pairs.splice(+d.pdel,1));return;}
+  if(b.id==='setSave'){act(()=>{S.nC=Math.min(8,Math.max(1,+$('#nc').value||4));S.qLen=Math.min(4,Math.max(0,+$('#ql').value));S.courts.length=Math.max(S.courts.length,S.nC);
+    for(let i=S.nC;i<S.courts.length;i++){if(S.courts[i])S.courts[i]=null;}S.queue=S.queue.slice(0,S.qLen);refill(S);});return;}
+  if(b.id==='sheetSave'){try{localStorage.setItem('mb_sheet',JSON.stringify({url:$('#su').value.trim(),pw:$('#sp').value}));}catch(e){}location.reload();return;}
+  if(b.id==='reAll'){act(()=>{S.queue=[];refill(S);});return;}
+  if(b.id==='endDay'){if(!confirmEnd){confirmEnd=true;openPanel('set',true);return;}
+    confirmEnd=false;act(()=>{M=M.filter(m=>!m.guest);S=Object.assign(blank(),{mode:S.mode,nC:S.nC,qLen:S.qLen,pairTarget:S.pairTarget});});closePanel();return;}
+});
+function pickMode(id){
+  $('#hint').innerHTML=`<div class="hint">${esc(name(id))} 님을 넣을 자리(다음 게임이나 코트의 이름)를 누르세요<button id="cancelSel">취소</button></div>`;
+  sel={w:'w',g:0,i:0,id,pick:true};
+}
+// 대기자를 고른 뒤 게임 속 이름을 누르면 그 자리에 넣기
+document.addEventListener('click',e=>{
+  if(!sel||!sel.pick)return;const b=e.target.closest('button[data-w="c"],button[data-w="q"]');if(!b)return;
+  e.stopImmediatePropagation();const t={w:b.dataset.w,g:+b.dataset.g,i:+b.dataset.i};const id=sel.id;sel=null;
+  swap(t,{w:'w',id});
+},true);
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.ed){const m=M.find(x=>x.id===t.dataset.id);if(!m)return;const k=t.dataset.ed;
+    if(k==='lv'){const g=parseLv(t.value);if(t.value.trim()&&!g){t.value=m.lv||'';return;}act(Object.assign(()=>{if(g){m.grade=g.grade;m.lv=g.lv;}else m.lv='';},{real:true}));return;}
+    const v=k==='staff'?t.checked:t.value.trim();if(k==='name'&&!v)return;act(Object.assign(()=>{m[k]=v;if(k==='grade')m.lv='';},{real:true}));}
+});
+document.addEventListener('input',e=>{if(e.target.id==='q')openPanel('att',true);});
+$('#ov').addEventListener('click',e=>{if(e.target.id==='ov')closePanel();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(panel)closePanel();else if(sel){sel=null;render();}}});
+setInterval(()=>document.querySelectorAll('[data-t]').forEach(el=>{const m=mins(+el.dataset.t);el.textContent=m+'분째';el.classList.toggle('late',m>=15);}),15000);
+
+render();
+initDb();
+}
+</script>
+</body>
+</html>
