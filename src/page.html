@@ -82,6 +82,17 @@ textarea{width:100%;min-height:120px}
 .danger{background:#c92a2a;color:#fff;border:0}
 .sheet{display:grid;gap:8px}
 .st{font-size:13px;color:#bfe3d6}
+.roster{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:12px;align-content:start}
+.roster h2{margin:0;font-size:22px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.roster h2 span{color:var(--mut);font-size:15px;font-weight:500}
+.startbox{display:grid;gap:8px}
+.startbox b{font-size:22px}
+.startbox p{margin:0}
+.fill:disabled{opacity:.45;cursor:default}
+body.view [data-staff]{display:none!important}
+body:not(.view) [data-view]{display:none!important}
+body.view .chip{cursor:default}
+body.view .chip small{font-size:16px;font-weight:700}
 @media(max-width:600px){header h1{font-size:26px}.chip{font-size:17px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:no-preference){.chip,button{transition:background .15s}}
 </style>
@@ -92,13 +103,15 @@ textarea{width:100%;min-height:120px}
   <h1>민턴보드</h1>
   <div class="meta" id="meta">불러오는 중…</div>
   <div class="sp"></div>
-  <div class="seg" id="mode"><button data-m="f">친목모드</button><button data-m="m">시합모드</button></div>
-  <button data-p="att">출석·게스트</button>
-  <button data-p="pair" id="pairBtn">파트너 지정</button>
-  <button data-p="mem">회원 명단</button>
-  <button data-p="log">기록</button>
-  <button id="undo">되돌리기</button>
-  <button data-p="set">설정</button>
+  <div class="seg" id="mode" data-staff><button data-m="f">친목모드</button><button data-m="m">시합모드</button></div>
+  <button data-p="att" data-staff>출석·게스트</button>
+  <button data-p="pair" id="pairBtn" data-staff>파트너 지정</button>
+  <button data-p="mem" data-staff>회원 명단</button>
+  <button data-p="log" data-staff>기록</button>
+  <button id="undo" data-staff>되돌리기</button>
+  <button data-p="set" data-staff>설정</button>
+  <button id="lock" data-staff>회원용 화면</button>
+  <button id="unlock" data-view>운영진</button>
   <div class="st" id="saveSt"></div>
 </header>
 <div id="note"></div>
@@ -125,8 +138,13 @@ const now=()=>Date.now();
 const GR=Object.keys(GV);
 let M=[],S=blank(),sample=false,db=null,undo=[],sel=null,panel=null,loaded=false,useLocal=false,confirmEnd=false;
 const lastW={m:'',s:''};
+// 운영진 화면 / 회원용 화면(이름·급수만, 누를 수 없음). 기기마다 기억
+let staffMode=true;try{staffMode=localStorage.getItem('mb_view')!=='1';}catch(e){}
+// 태블릿용 주소(…/mintonboard/?tablet)로 열면 언제나 회원용 화면으로 시작
+if(/[?&]tablet\b/.test(location.search))staffMode=false;
+function setStaff(v){staffMode=v;sel=null;try{localStorage.setItem('mb_view',v?'0':'1');}catch(e){}render();}
 
-function blank(){return {mode:'f',present:{},courts:[null,null,null,null],queue:[],hist:[],pairs:[],pairTarget:2,qLen:2,nC:4}}
+function blank(){return {mode:'f',present:{},courts:[null,null,null,null],queue:[],hist:[],pairs:[],pairTarget:2,qLen:2,nC:4,go:false,hold:{},minStart:10,age:Object.assign({},AGE),pin:'0'}}
 function sync(){S.mem=Object.fromEntries(M.map(p=>[p.id,p]));while(S.courts.length<S.nC)S.courts.push(null);}
 const uid=()=>'m'+Math.random().toString(36).slice(2,9);
 const name=id=>S.mem[id]?.name||'?';
@@ -137,9 +155,10 @@ const running=()=>S.courts.some(Boolean);
 function loadSample(){
   const fam='김이박최정강조윤장임한오서신권황안송류홍';
   const giv=['민준','서연','도윤','지우','하준','서윤','지호','하은','준서','수아','현우','지민','건우','채원','우진','다은','선우','예린','연우','소율','정우','유나','승민','가은','지훈','민서','태윤','은채','시우','예나','동현','수빈','재원','하린','성민','지아','영호','나연','상훈','보람','경수','미정','종혁','혜진','태호','은지','진우','유진','병철','소희'];
-  M=giv.map((g,i)=>({id:'s'+i,name:fam[i%fam.length]+g,grade:'AABBBBCCCCDDDD'[(i*5)%14]||'C',gender:i%2?'F':'M',staff:i===2||i===7}));
+  M=giv.map((g,i)=>({id:'s'+i,name:fam[i%fam.length]+g,grade:'AABBBBCCCCDDDD'[(i*5)%14]||'C',gender:i%2?'F':'M',staff:i===2||i===7,by:YEAR-(27+(i*7)%31)}));
   M.forEach((p,i)=>{if(i%2&&i%3===0)p.gender='M';});
-  S=blank();sync();
+  M[4].adj=-1;M[11].adj=1;
+  S=blank();S.go=true;sync();
   const t0=now()-52*60000;
   M.slice(0,30).forEach(p=>checkIn(S,p.id,t0));
   for(let i=0;i<4;i++)fillCourt(S,i,t0);
@@ -257,46 +276,72 @@ function replaceQueue(gi,noise){
 }
 function dropFromQueue(id){const gi=S.queue.findIndex(q=>q.includes(id));if(gi>=0)replaceQueue(gi,0);}
 function setOut(id){S.present[id].on=false;dropFromQueue(id);}
-function setRest(id,v){S.present[id].rest=v;if(v)dropFromQueue(id);else{S.present[id].wait=now();if(running())refill(S);}}
+function setRest(id,v){S.present[id].rest=v;if(v)dropFromQueue(id);else{S.present[id].wait=now();relHold(S,now());refill(S);}}
 function doIn(id){
   if(S.present[id]){S.present[id].on=true;S.present[id].rest=false;S.present[id].wait=now();}
   else checkIn(S,id,now());
-  if(running())refill(S);
+  relHold(S,now());refill(S);
 }
 
 /* ---------- 화면 ---------- */
+// 회원용 화면에는 이름과 급수만. 성별·게임 수·게임 수 조정(−1, +1…)은 운영진 화면에만 나온다
 function chip(id,w,g,i,T){
   const p=S.mem[id]||{name:'?',grade:''},s=T.st[id]||{},d=s.done||0;
   const on=sel&&sel.w===w&&sel.g===g&&sel.i===i;
   const out=S.present[id]&&!S.present[id].on;
-  const tag=[p.grade,p.gender==='F'?'여':'남',p.staff?'운영':'',p.guest?'게스트':''].filter(Boolean).join('·');
-  return `<button class="chip ${col(d)}${on?' sel':''}${out?' out':''}" data-w="${w}" data-g="${g}" data-i="${i}" data-id="${esc(id)}"><span>${esc(p.name)}</span><small>${esc(tag)} · ${d}게임</small></button>`;
+  let tag=p.grade||'';
+  if(staffMode){const a=adjOf(S,id);
+    tag=[p.grade,p.gender==='F'?'여':'남',p.staff?'운영':'',p.guest?'게스트':''].filter(Boolean).join('·')+` · ${d}게임`+(a?` · ${a>0?'+':'−'}${Math.abs(a)}`:'');}
+  return `<button class="chip ${col(d)}${on?' sel':''}${out?' out':''}" data-w="${w}" data-g="${g}" data-i="${i}" data-id="${esc(id)}"><span>${esc(p.name)}</span><small>${esc(tag)}</small></button>`;
 }
+// 오늘만 게임 수 조정 바꾸기 단추
+const adjBtns=id=>[[-1,'−1 덜'],[0,'보통'],[1,'+1 더'],[2,'+2 더']].map(([v,t])=>`<button data-adj="${v}" data-id="${esc(id)}"${adjOf(S,id)===v?' class="pri" style="outline:3px solid #fff;outline-offset:-3px"':''}>${t}</button>`).join('');
 const mins=t=>Math.max(0,Math.floor((now()-t)/60000));
 function render(){
-  sync();const T=stats(S);
+  sync();const T=stats(S),go=started(S),need=S.minStart||10;
+  document.body.classList.toggle('view',!staffMode);
   const on=Object.keys(S.present).filter(k=>S.present[k].on&&S.mem[k]);
   $('#meta').textContent=`${new Date().toLocaleDateString('ko-KR',{month:'long',day:'numeric',weekday:'short'})} · 출석 ${on.length}명 · 끝난 게임 ${S.hist.length}`;
   document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
   $('#pairBtn').style.display=S.mode==='m'?'':'none';
   $('#undo').disabled=!undo.length;
-  $('#note').innerHTML=sample?`<div class="note"><b>체험용 샘플 명단과 진행 중인 모임입니다.</b> 눌러 보면서 익힌 뒤 실제 명단으로 바꾸세요.<button id="clr">샘플 지우고 시작</button></div>`:'';
-  $('#hint').innerHTML=sel?`<div class="hint" style="flex-wrap:wrap">${esc(name(sel.id))} 님과 바꿀 사람을 누르세요 (대기 중인 사람도 가능)<button id="cancelSel">취소</button><span>또는</span><button data-sx="rest">잠시 쉬기</button><button data-sx="out">오늘 귀가</button></div>`:'';
-  $('#courts').innerHTML=S.courts.slice(0,S.nC).map((g,ci)=>{
-    if(!g)return `<div class="court"><div class="ch"><b>${ci+1}코트</b><span class="tm">비어 있음</span></div><div class="field"><div class="empty">대기 중</div></div><button class="fill" data-fill="${ci}">게임 넣기</button></div>`;
-    const m=mins(g.t);
-    return `<div class="court"><div class="ch"><b>${ci+1}코트</b><span class="tm${m>=15?' late':''}" data-t="${g.t}">${m}분째</span></div>
-    <div class="field"><div class="half">${chip(g.p[0],'c',ci,0,T)}${chip(g.p[1],'c',ci,1,T)}</div><div class="net"></div><div class="half">${chip(g.p[2],'c',ci,2,T)}${chip(g.p[3],'c',ci,3,T)}</div></div>
-    <button class="end" data-end="${ci}">게임 종료</button></div>`;
-  }).join('');
-  const startAll=S.courts.slice(0,S.nC).some(c=>!c);
-  $('#queue').innerHTML=(S.queue.length?S.queue.map((q,gi)=>`<div class="q"><div class="qh">${gi===0?'바로 다음':gi+1+'번째'}<button data-re="${gi}">다시 짜기</button></div>
-    <div class="qv"><div class="t">${chip(q[0],'q',gi,0,T)}${chip(q[1],'q',gi,1,T)}</div><i>VS</i><div class="t">${chip(q[2],'q',gi,2,T)}${chip(q[3],'q',gi,3,T)}</div></div></div>`).join('')
-    :`<p>${on.length<4?'출석한 사람이 4명 이상이면 게임을 짤 수 있습니다.':'코트에 게임을 넣으면 다음 게임이 여기에 미리 짜집니다.'}</p>`)
-    +(startAll&&on.length>=4?`<button class="fill" id="startAll">빈 코트 모두 채우기</button>`:'');
+  $('#note').innerHTML=sample?`<div class="note"><b>체험용 샘플 명단과 진행 중인 모임입니다.</b> 눌러 보면서 익힌 뒤 실제 명단으로 바꾸세요.<button id="clr" data-staff>샘플 지우고 시작</button></div>`:'';
+  $('#hint').innerHTML=sel&&staffMode?`<div class="hint" style="flex-wrap:wrap">${esc(name(sel.id))} 님과 바꿀 사람을 누르세요 (대기 중인 사람도 가능)<button id="cancelSel">취소</button><span>또는</span><button data-sx="rest">잠시 쉬기</button><button data-sx="out">오늘 귀가</button>${sel.pick?'':`<span>오늘 게임 수</span>${adjBtns(sel.id)}`}</div>`:'';
+  if(!go&&staffMode){
+    // 게임을 짜기 전: 전체 회원을 보여 주고, 온 사람 이름을 눌러 출석
+    const list=M.slice().sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+    $('#courts').className='roster';
+    $('#courts').innerHTML=`<h2>출석 체크 <span>온 사람 이름을 누르세요 · ${on.length}명 / 전체 ${M.length}명</span></h2>
+      <div class="grid">${list.map(m=>{const r=S.present[m.id];const st=r?(r.on?'on':'off'):'';
+        return `<button class="mb ${st}" data-att="${esc(m.id)}"><span>${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r&&!r.on?' · 퇴장':''}</small></button>`}).join('')||'<p>회원 명단이 비어 있습니다. 위쪽 「회원 명단」에서 먼저 넣어 주세요.</p>'}</div>
+      <div class="row"><button data-p="att">밴드 참석자 붙여넣기 · 게스트 추가</button></div>`;
+  }else{
+    $('#courts').className='courts';
+    $('#courts').innerHTML=S.courts.slice(0,S.nC).map((g,ci)=>{
+      if(!g)return `<div class="court"><div class="ch"><b>${ci+1}코트</b><span class="tm">비어 있음</span></div><div class="field"><div class="empty">${S.hold&&S.hold[ci]?'다음 코트가 끝나면 섞어서 짭니다':'대기 중'}</div></div>${go?`<button class="fill" data-fill="${ci}" data-staff>게임 넣기</button>`:''}</div>`;
+      const m=mins(g.t);
+      return `<div class="court"><div class="ch"><b>${ci+1}코트</b><span class="tm${m>=15?' late':''}" data-t="${g.t}">${m}분째</span></div>
+      <div class="field"><div class="half">${chip(g.p[0],'c',ci,0,T)}${chip(g.p[1],'c',ci,1,T)}</div><div class="net"></div><div class="half">${chip(g.p[2],'c',ci,2,T)}${chip(g.p[3],'c',ci,3,T)}</div></div>
+      <button class="end" data-end="${ci}" data-staff>게임 종료</button></div>`;
+    }).join('');
+  }
+  if(!go){
+    // 10명(설정값)이 모이기 전에는 게임을 짜지 않는다. 운영진이 「첫 게임 짜기」를 눌러야 시작
+    const n=on.length;
+    $('#queue').innerHTML=`<div class="startbox"><b>출석 ${n}명</b>
+      <p>${n>=need?'게임을 짤 수 있습니다. 지금 와 있는 사람 전체를 놓고 급수에 맞춰 한꺼번에 짭니다.':`${need}명이 모이면 게임을 짭니다. (${need-n}명 더)`}</p>
+      <button class="fill" id="go" data-staff${n>=need?'':' disabled'}>첫 게임 짜기</button>
+      ${n>=4&&n<need?`<button id="goNow" data-staff>${need}명이 안 돼도 지금 ${n}명으로 시작</button>`:''}</div>`;
+  }else{
+    const startAll=S.courts.slice(0,S.nC).some(c=>!c);
+    $('#queue').innerHTML=(S.queue.length?S.queue.map((q,gi)=>`<div class="q"><div class="qh">${gi===0?'바로 다음':gi+1+'번째'}<button data-re="${gi}" data-staff>다시 짜기</button></div>
+      <div class="qv"><div class="t">${chip(q[0],'q',gi,0,T)}${chip(q[1],'q',gi,1,T)}</div><i>VS</i><div class="t">${chip(q[2],'q',gi,2,T)}${chip(q[3],'q',gi,3,T)}</div></div></div>`).join('')
+      :`<p>${on.length<4?'출석한 사람이 4명 이상이면 게임을 짤 수 있습니다.':'코트에 게임을 넣으면 다음 게임이 여기에 미리 짜집니다.'}</p>`)
+      +(startAll&&on.length>=4?`<button class="fill" id="startAll" data-staff>빈 코트 모두 채우기</button>`:'');
+  }
   const av=available(S,T);
   $('#wc').textContent=`${av.length}명 · 순서대로`;
-  $('#wait').innerHTML=av.map(id=>chip(id,'w',0,0,T).replace('</small>',` · ${mins(S.present[id].wait)}분 대기</small>`)).join('')||'<p>대기 중인 사람이 없습니다.</p>';
+  $('#wait').innerHTML=av.map(id=>{const c=chip(id,'w',0,0,T);return staffMode?c.replace('</small>',` · ${mins(S.present[id].wait)}분 대기</small>`):c;}).join('')||'<p>대기 중인 사람이 없습니다.</p>';
   const rs=Object.keys(S.present).filter(k=>S.present[k].on&&S.present[k].rest&&S.mem[k]);
   $('#restBox').style.display=rs.length?'':'none';
   $('#rest').innerHTML=rs.map(id=>chip(id,'r',0,0,T)).join('');
@@ -305,19 +350,21 @@ function render(){
 
 /* ---------- 명단 일괄 입력 (텍스트·엑셀 공용) ---------- */
 function parseLv(v){const m=/^([A-Z])\s*-?\s*(\d)?$/.exec(String(v??'').trim().toUpperCase());if(!m||!GV[m[1]])return null;return {grade:m[1],lv:m[2]?m[1]+m[2]:''};}
+// 출생연도 읽기: 1977, 77, 77년생 → 1977 / 02 → 2002. 못 읽으면 0
+function parseBy(v){const m=/(\d{4}|\d{2})/.exec(String(v??''));if(!m)return 0;let y=+m[1];if(y<100)y+=y>YEAR%100?1900:2000;return y>=1930&&y<=YEAR-5?y:0;}
 function upsert(rows){
   let add=0,up=0;const bad=[],todo=[];
   rows.forEach(r=>{
-    const n=String(r[0]??'').trim(),g=parseLv(r[1]),sx=String(r[2]??'').trim(),st=String(r[3]??'').trim();
+    const n=String(r[0]??'').trim(),g=parseLv(r[1]),sx=String(r[2]??'').trim(),st=String(r[3]??'').trim(),by=parseBy(r[4]);
     if(!n)return;if(!g){bad.push(n);return;}
     const gen=/^(여|F)/i.test(sx)?'F':/^(남|M)/i.test(sx)?'M':null;
     const staff=/^(o|ㅇ|y|운영|1|true|예|v)/i.test(st);
-    todo.push({n,g,gen,staff,hasSt:st!==''});
+    todo.push({n,g,gen,staff,hasSt:st!=='',by});
   });
   act(Object.assign(()=>{todo.forEach(t=>{
     const m=M.find(x=>x.name===t.n);
-    if(m){m.grade=t.g.grade;m.lv=t.g.lv;if(t.gen)m.gender=t.gen;if(t.hasSt)m.staff=t.staff;up++;}
-    else{if(!t.gen){bad.push(t.n+'(성별 없음)');return;}M.push({id:uid(),name:t.n,grade:t.g.grade,lv:t.g.lv,gender:t.gen,staff:t.staff});add++;}
+    if(m){m.grade=t.g.grade;m.lv=t.g.lv;if(t.gen)m.gender=t.gen;if(t.hasSt)m.staff=t.staff;if(t.by)m.by=t.by;up++;}
+    else{if(!t.gen){bad.push(t.n+'(성별 없음)');return;}const p={id:uid(),name:t.n,grade:t.g.grade,lv:t.g.lv,gender:t.gen,staff:t.staff};if(t.by)p.by=t.by;M.push(p);add++;}
   });},{real:true}));
   return `${add}명 추가, ${up}명 수정${bad.length?` · 건너뜀: ${bad.join(', ')}`:''}`;
 }
@@ -328,10 +375,10 @@ document.addEventListener('change',async e=>{
   try{
     await loadXlsx();
     const wb=XLSX.read(await f.arrayBuffer());const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
-    let ci=[0,1,2,3],start=0;
+    let ci=[0,1,2,3,4],start=0;
     const hi=rows.findIndex(r=>r.some(c=>/이름/.test(String(c))));
     if(hi>=0){const h=rows[hi].map(String);const f2=re=>h.findIndex(c=>re.test(c));
-      ci=[f2(/이름/),f2(/급수|실력|레벨|등급/),f2(/성별/),f2(/운영/)];start=hi+1;}
+      ci=[f2(/이름/),f2(/급수|실력|레벨|등급/),f2(/성별/),f2(/운영/),f2(/출생|생년|년생/)];start=hi+1;}
     const msg=upsert(rows.slice(start).map(r=>ci.map(i=>i>=0?r[i]:'')));
     $('#bulkMsg').textContent=f.name+' · '+msg;
   }catch(err){$('#bulkMsg').textContent='파일을 읽지 못했어요. 엑셀(.xlsx)이나 CSV 파일인지 확인해 주세요.';}
@@ -341,11 +388,19 @@ document.addEventListener('change',async e=>{
 function openPanel(p,keep){
   panel=p;const T=stats(S);let h='';
   const close='<button data-close>닫기</button>';
+  if(p==='unlock'){
+    h=`<h2>운영진 확인 ${close}</h2><p>운영진 화면 비밀번호를 넣어 주세요.</p>
+    <div class="row"><input id="upw" type="password" placeholder="비밀번호" value="${esc($('#upw')?.value||'')}"><button class="pri" id="unlockGo">확인</button><span id="umsg"></span></div>`;
+  }
   if(p==='att'){
     const f=($('#q')?.value||'').trim();
     const list=M.filter(m=>!f||m.name.includes(f)).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
     h=`<h2>출석·게스트 ${close}</h2>
     <p>이름을 누르면 출석, 한 번 더 누르면 퇴장(오늘 귀가)입니다. 늦게 온 사람은 그때까지의 평균 게임 수부터 시작해서 혼자 몰아 치지 않게 합니다.</p>
+    <h3>밴드 참석자 붙여넣기</h3>
+    <textarea id="attBulk" placeholder="밴드 참가신청서의 이름들을 복사해 그대로 붙여넣으세요. 예) 홍길동 77, 김영희82, 박철수/노원">${esc($('#attBulk')?.value||'')}</textarea>
+    <div class="row"><button class="pri" id="attPaste">한 번에 출석</button><span id="attMsg"></span></div>
+    <p style="font-size:14px;color:var(--mut)">이름 뒤 숫자(77, 82)는 출생연도로 읽어, 출생연도가 비어 있는 회원에게 채워 둡니다.</p>
     <div class="row"><input id="q" placeholder="이름 검색" value="${esc(f)}"></div>
     <div class="grid">${list.map(m=>{const r=S.present[m.id];const st=r?(r.on?'on':'off'):'';
       return `<button class="mb ${st}" data-att="${esc(m.id)}"><span>${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r?' · '+((T.st[m.id]||{}).done||0)+'게임':''}${r&&!r.on?' · 퇴장':''}</small></button>`}).join('')}</div>
@@ -354,16 +409,20 @@ function openPanel(p,keep){
   }
   if(p==='mem'){
     h=`<h2>회원 명단 (${M.filter(m=>!m.guest).length}명) ${close}</h2>
-    <p>한 줄에 한 명씩 <b>이름 급수 성별</b>을 적고 추가하세요. 운영진은 끝에 <b>운영</b>을 붙입니다. 예) 홍길동 B2 남 운영</p>
+    <p>한 줄에 한 명씩 <b>이름 급수 성별 출생연도</b>를 적고 추가하세요. 운영진은 끝에 <b>운영</b>을 붙입니다. 예) 홍길동 B2 남 77 운영</p>
+    <p><b>출생연도</b>를 넣으면 게임을 짤 때 나이를 반영합니다. ${S.age.from}세까지는 급수 그대로, 그 뒤로 조금씩 깎아 ${S.age.to}세부터는 ${S.age.max}급수 아래로 봅니다(설정에서 바꿀 수 있음). <b>환산</b> 칸이 그렇게 계산한 점수이고 A=4 · B=3 · C=2 · D=1 입니다. <b>게임 수</b>는 체력에 따라 남들보다 덜(−1) 또는 더(+1, +2) 치게 하는 칸입니다. 출생연도·환산·게임 수는 운영진 화면에만 보이고, 회원용 화면에는 이름과 급수만 나옵니다.</p>
     <p>급수에 <b>B1, B2</b>처럼 숫자를 붙이면 세부 실력이 됩니다. 숫자가 작을수록 잘 치는 사람이고, 1~5까지 쓸 수 있어요. 세부 실력은 이 화면에만 보이고, 게임판과 기록에는 B조로만 나옵니다. 이미 있는 이름은 새로 추가하지 않고 급수·성별만 바꿉니다.</p>
-    <textarea id="bulk" placeholder="김민준 A 남&#10;이서연 C 여&#10;박도윤 B 남 운영"></textarea>
+    <textarea id="bulk" placeholder="김민준 A 남 85&#10;이서연 C 여 1992&#10;박도윤 B 남 77 운영"></textarea>
     <div class="row"><button class="pri" id="bulkAdd">명단에 추가</button><label class="pri" style="display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;cursor:pointer">엑셀 파일 올리기<input type="file" id="xls" accept=".xlsx,.xls,.csv" style="display:none"></label><span id="bulkMsg"></span></div>
-    <p style="font-size:14px;color:var(--mut)">엑셀은 첫 줄에 <b>이름 · 급수 · 성별 · 운영진</b> 제목을 두고 한 줄에 한 명씩 적으면 됩니다. 운영진 칸은 비우거나 O를 적어요. 성별을 비우면 기존 값을 그대로 둡니다.</p>
-    <div class="scroll"><table class="stack"><thead><tr><th>이름</th><th>급수</th><th>세부 실력</th><th>성별</th><th>운영진</th><th></th></tr></thead><tbody>
+    <p style="font-size:14px;color:var(--mut)">엑셀은 첫 줄에 <b>이름 · 급수 · 성별 · 운영진 · 출생연도</b> 제목을 두고 한 줄에 한 명씩 적으면 됩니다. 운영진 칸은 비우거나 O를 적어요. 성별·출생연도를 비우면 기존 값을 그대로 둡니다.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>이름</th><th>급수</th><th>세부 실력</th><th>성별</th><th>출생연도</th><th>환산</th><th>게임 수</th><th>운영진</th><th></th></tr></thead><tbody>
     ${M.map(m=>`<tr><td><input data-ed="name" data-id="${esc(m.id)}" value="${esc(m.name)}">${m.guest?' 게스트':''}</td>
       <td><select data-ed="grade" data-id="${esc(m.id)}">${GR.map(g=>`<option${g===m.grade?' selected':''}>${g}</option>`).join('')}</select></td>
       <td><input data-ed="lv" data-id="${esc(m.id)}" value="${esc(m.lv||'')}" placeholder="${esc(m.grade)}1" style="width:80px"></td>
       <td><select data-ed="gender" data-id="${esc(m.id)}"><option value="M"${m.gender==='M'?' selected':''}>남</option><option value="F"${m.gender==='F'?' selected':''}>여</option></select></td>
+      <td><input data-ed="by" data-id="${esc(m.id)}" inputmode="numeric" value="${m.by||''}" placeholder="1977" style="width:90px"></td>
+      <td>${m.by?`${ageOf(m)}세 · ${gv(m,S).toFixed(1)}`:'<span style="color:var(--mut)">출생연도 없음</span>'}</td>
+      <td><select data-ed="adj" data-id="${esc(m.id)}">${[[-1,'−1 덜'],[0,'보통'],[1,'+1 더'],[2,'+2 더']].map(([v,t])=>`<option value="${v}"${(m.adj||0)===v?' selected':''}>${t}</option>`).join('')}</select></td>
       <td><input type="checkbox" data-ed="staff" data-id="${esc(m.id)}"${m.staff?' checked':''} aria-label="운영진"></td>
       <td><button data-del="${esc(m.id)}">삭제</button></td></tr>`).join('')}</tbody></table></div>`;
   }
@@ -379,9 +438,9 @@ function openPanel(p,keep){
   if(p==='log'){
     const ids=Object.keys(S.present).filter(k=>S.mem[k]).sort((a,b)=>((T.st[b]||{}).done||0)-((T.st[a]||{}).done||0));
     h=`<h2>오늘 기록 ${close}</h2>
-    <div class="scroll"><table class="stack"><thead><tr><th>이름</th><th>급수</th><th>게임</th><th>AB조끼리</th><th>섞어서</th><th>CD조끼리</th><th>혼복</th></tr></thead><tbody>
+    <div class="scroll"><table class="stack"><thead><tr><th>이름</th><th>급수</th><th>게임</th><th>상위조끼리</th><th>섞어서</th><th>하위조끼리</th><th>혼복</th></tr></thead><tbody>
     ${ids.map(id=>{const s=T.st[id]||{},m=S.mem[id];return `<tr><td><span class="chip ${col(s.done||0)}" style="display:inline-flex;width:auto;min-height:0;font-size:16px">${esc(m.name)}</span></td><td>${esc(m.grade)}</td><td>${s.done||0}</td><td>${s.H||0}</td><td>${s.M||0}</td><td>${s.L||0}</td><td>${s.X||0}</td></tr>`}).join('')}
-    </tbody></table></div><p>AB조끼리·섞어서·CD조끼리·혼복 수에는 지금 치는 게임과 다음 게임도 들어 있습니다.</p>
+    </tbody></table></div><p>상위조끼리·섞어서·하위조끼리·혼복 수에는 지금 치는 게임과 다음 게임도 들어 있습니다. 상위조·하위조는 급수에 나이를 반영한 환산 점수로 나눕니다.</p>
     <h3>끝난 게임</h3>
     <table><thead><tr><th>시간</th><th>코트</th><th>대진</th></tr></thead><tbody>${S.hist.slice().reverse().map(g=>`<tr><td>${new Date(g.t).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}</td><td>${g.c+1}</td><td>${esc(name(g.p[0]))}·${esc(name(g.p[1]))} vs ${esc(name(g.p[2]))}·${esc(name(g.p[3]))}</td></tr>`).join('')||'<tr><td colspan="3">아직 없습니다.</td></tr>'}</tbody></table>`;
   }
@@ -390,8 +449,11 @@ function openPanel(p,keep){
     h=`<h2>설정 ${close}</h2>
     ${window.claude?'':`<h3>구글시트 연결</h3><p>운영진 모두 같은 주소와 비밀번호를 넣으면 같은 게임판을 함께 씁니다. 이 기기에만 기억됩니다.</p>
     <div class="row"><input id="su" placeholder="웹앱 주소 (https://script.google.com/...)" value="${esc(sc.url)}" style="flex:1 1 320px"><input id="sp" type="password" placeholder="비밀번호" value="${esc(sc.pw)}"><button class="pri" id="sheetSave">연결</button></div>`}
-    <div class="row">코트 수 <input id="nc" type="number" min="1" max="8" value="${S.nC}" style="width:80px"> 미리 짜둘 다음 게임 수 <input id="ql" type="number" min="0" max="4" value="${S.qLen}" style="width:80px"><button class="pri" id="setSave">적용</button></div>
-    <div class="row"><button id="reAll">다음 게임 전부 다시 짜기</button></div>
+    <div class="row">코트 수 <input id="nc" type="number" min="1" max="8" value="${S.nC}" style="width:80px"> 미리 짜둘 다음 게임 수 <input id="ql" type="number" min="0" max="4" value="${S.qLen}" style="width:80px"></div>
+    <div class="row">출석 <input id="ms" type="number" min="4" max="40" value="${S.minStart||10}" style="width:80px">명이 모이면 첫 게임을 짤 수 있음</div>
+    <div class="row">나이 환산: <input id="af" type="number" min="0" max="90" value="${S.age.from}" style="width:80px">세부터 깎기 시작해 <input id="at" type="number" min="0" max="90" value="${S.age.to}" style="width:80px">세에 <input id="am" type="number" min="0" max="4" step="0.5" value="${S.age.max}" style="width:80px">급수까지, 그 뒤로는 더 깎지 않음 (0급수로 두면 나이를 안 봄)</div>
+    <div class="row">운영진 화면 비밀번호 <input id="pin" value="${esc(S.pin||'0')}" style="width:120px"> (회원용 화면에서 「운영진」을 누를 때 넣는 것. 구글시트 비밀번호와는 별개)</div>
+    <div class="row"><button class="pri" id="setSave">적용</button><button id="reAll">다음 게임 전부 다시 짜기</button></div>
     <h3>오늘 모임 마감</h3><p>출석, 코트, 기록을 비우고 게스트를 명단에서 뺍니다. 회원 명단은 그대로 남습니다.</p>
     <div class="row"><button class="danger" id="endDay">${confirmEnd?'정말 마감합니다 (한 번 더 누르기)':'오늘 모임 마감'}</button></div>`;
   }
@@ -400,7 +462,8 @@ function openPanel(p,keep){
     h=`<h2>${esc(name(id))} ${close}</h2><div class="sheet">
       ${r.rest?`<button class="pri" data-x="back">다시 게임 들어가기</button>`:`<button data-x="rest">잠시 쉬기 (게임에서 빼기)</button>`}
       <button data-x="out">오늘 귀가 (퇴장)</button>
-      ${r.rest?'':`<button data-x="pick">이 사람을 게임에 넣기 (바꿀 자리 고르기)</button>`}</div>`;
+      ${r.rest?'':`<button data-x="pick">이 사람을 게임에 넣기 (바꿀 자리 고르기)</button>`}</div>
+      <h3>오늘 게임 수</h3><p>오늘만 남들보다 덜 또는 더 치게 합니다. 기본값은 회원 명단에서 정합니다.</p><div class="row">${adjBtns(id)}</div>`;
   }
   const foc=document.activeElement?.id;
   $('#pn').innerHTML=h;$('#ov').classList.add('on');
@@ -411,6 +474,32 @@ function closePanel(){panel=null;confirmEnd=false;$('#ov').classList.remove('on'
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(!staffMode){
+    // 회원용 화면: 운영진 확인 말고는 아무것도 눌리지 않는다
+    if(b.id==='unlock')openPanel('unlock');
+    else if(b.id==='unlockGo'){if($('#upw').value.trim()===String(S.pin||'0')){closePanel();setStaff(true);}else $('#umsg').textContent='비밀번호가 맞지 않아요';}
+    else if(d.close!==undefined)closePanel();
+    return;
+  }
+  if(b.id==='lock'){closePanel();setStaff(false);return;}
+  if(b.id==='go'||b.id==='goNow'){
+    const n=Object.keys(S.present).filter(k=>S.present[k].on&&S.mem[k]).length;
+    if(n<4||(b.id==='go'&&n<(S.minStart||10)))return;
+    act(()=>startGames(S,now()));return;}
+  if(d.adj!==undefined){const id=d.id,v=+d.adj;act(()=>{if(S.present[id])S.present[id].adj=v;});return;}
+  if(b.id==='attPaste'){
+    // 이름 뒤 숫자(77, 82)는 출생연도로 읽고, 지역(/노원) 같은 나머지는 버린다
+    const seen=new Set(),hit=[],miss=[];
+    $('#attBulk').value.split(/[,\n]+/).forEach(s=>{
+      const m=/^([가-힣]{2,4})\s*(\d{4}|\d{2})?/.exec(s.trim());
+      if(!m||/^(참가|대기|운영진)/.test(m[1])||seen.has(m[1]))return;
+      seen.add(m[1]);const p=M.find(x=>x.name===m[1]);
+      if(p)hit.push([p.id,parseBy(m[2])]);else miss.push(m[1]);
+    });
+    $('#attBulk').value='';
+    const nb=hit.filter(([id,by])=>by&&!S.mem[id]?.by).length,was=hit.filter(([id])=>S.present[id]&&S.present[id].on).length;
+    act(()=>hit.forEach(([id,by])=>{const p=M.find(x=>x.id===id);if(p&&by&&!p.by)p.by=by;if(!(S.present[id]&&S.present[id].on))doIn(id);}));
+    $('#attMsg').textContent=`${hit.length-was}명 출석${was?` · 이미 출석 ${was}명`:''}${nb?` · 출생연도 ${nb}명 채움`:''}${miss.length?' · 명단에 없음: '+miss.join(', '):''}`;return;}
   if(b.id==='clr'){act(Object.assign(()=>{M=[];S=blank();},{real:true}));openPanel('mem');return;}
   if(d.m){act(()=>{S.mode=d.m;});return;}
   if(d.p){openPanel(d.p);return;}
@@ -424,7 +513,7 @@ document.addEventListener('click',e=>{
     });return;}
   if(d.end){act(()=>endCourt(S,+d.end,now()));return;}
   if(d.fill){act(()=>fillCourt(S,+d.fill,now()));return;}
-  if(b.id==='startAll'){act(()=>S.courts.forEach((c,i)=>i<S.nC&&fillCourt(S,i,now())));return;}
+  if(b.id==='startAll'){act(()=>fillMany(S,S.courts.map((c,i)=>i),now()));return;}
   if(d.re){act(()=>replaceQueue(+d.re,25));return;}
   if(d.w){
     if(sel&&sel.pick)return;
@@ -449,20 +538,23 @@ document.addEventListener('click',e=>{
     act(()=>{const id=uid();M.push({id,name:n,grade:$('#gg').value,gender:$('#gs').value,staff:false,guest:true});sync();doIn(id);});return;
   }
   if(b.id==='bulkAdd'){
-    const rows=$('#bulk').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const w=l.split(/[\s,\t]+/);return [w[0],w[1],w[2],/운영/.test(l.slice((w[0]||'').length))?'O':''];});
-    $('#bulkMsg').textContent=upsert(rows);return;
+    const rows=$('#bulk').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const w=l.split(/[\s,\t]+/);return [w[0],w[1],w[2],/운영/.test(l.slice((w[0]||'').length))?'O':'',w.slice(2).find(x=>/^(\d{4}|\d{2})(년생|년)?$/.test(x))||''];});
+    const msg=upsert(rows);$('#bulkMsg').textContent=msg;return;
   }
   if(d.del){const id=d.del;if(S.courts.some(c=>c&&c.p.includes(id))){b.textContent='코트에서 치는 중';return;}
     act(()=>{if(S.present[id])setOut(id);delete S.present[id];M=M.filter(m=>m.id!==id);S.pairs=S.pairs.filter(p=>!p.includes(id));});return;}
   if(b.id==='pAdd'){const a=$('#pa').value,c=$('#pb').value;if(!a||!c||a===c)return;
     act(()=>{S.pairs=S.pairs.filter(p=>!p.includes(a)&&!p.includes(c));S.pairs.push([a,c]);S.pairTarget=Math.max(1,+$('#pt').value||2);});return;}
   if(d.pdel){act(()=>S.pairs.splice(+d.pdel,1));return;}
-  if(b.id==='setSave'){act(()=>{S.nC=Math.min(8,Math.max(1,+$('#nc').value||4));S.qLen=Math.min(4,Math.max(0,+$('#ql').value));S.courts.length=Math.max(S.courts.length,S.nC);
+  if(b.id==='setSave'){
+    const ms=Math.min(40,Math.max(4,+$('#ms').value||10)),af=Math.max(0,+$('#af').value||0),at=Math.max(af,+$('#at').value||0),am=$('#am').value===''?AGE.max:Math.min(4,Math.max(0,+$('#am').value||0));
+    const pin=$('#pin').value.trim()||'0';
+    act(()=>{S.pin=pin;S.minStart=ms;S.age={from:af,to:at,max:am};S.nC=Math.min(8,Math.max(1,+$('#nc').value||4));S.qLen=Math.min(4,Math.max(0,+$('#ql').value));S.courts.length=Math.max(S.courts.length,S.nC);
     for(let i=S.nC;i<S.courts.length;i++){if(S.courts[i])S.courts[i]=null;}S.queue=S.queue.slice(0,S.qLen);refill(S);});return;}
   if(b.id==='sheetSave'){try{localStorage.setItem('mb_sheet',JSON.stringify({url:$('#su').value.trim(),pw:$('#sp').value}));}catch(e){}location.reload();return;}
   if(b.id==='reAll'){act(()=>{S.queue=[];refill(S);});return;}
   if(b.id==='endDay'){if(!confirmEnd){confirmEnd=true;openPanel('set',true);return;}
-    confirmEnd=false;act(()=>{M=M.filter(m=>!m.guest);S=Object.assign(blank(),{mode:S.mode,nC:S.nC,qLen:S.qLen,pairTarget:S.pairTarget});});closePanel();return;}
+    confirmEnd=false;act(()=>{M=M.filter(m=>!m.guest);S=Object.assign(blank(),{mode:S.mode,nC:S.nC,qLen:S.qLen,pairTarget:S.pairTarget,minStart:S.minStart,age:S.age,pin:S.pin});});closePanel();return;}
 });
 function pickMode(id){
   $('#hint').innerHTML=`<div class="hint">${esc(name(id))} 님을 넣을 자리(다음 게임이나 코트의 이름)를 누르세요<button id="cancelSel">취소</button></div>`;
@@ -478,11 +570,14 @@ document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.ed){const m=M.find(x=>x.id===t.dataset.id);if(!m)return;const k=t.dataset.ed;
     if(k==='lv'){const g=parseLv(t.value);if(t.value.trim()&&!g){t.value=m.lv||'';return;}act(Object.assign(()=>{if(g){m.grade=g.grade;m.lv=g.lv;}else m.lv='';},{real:true}));return;}
+    if(k==='by'){const y=parseBy(t.value);if(t.value.trim()&&!y){t.value=m.by||'';return;}act(Object.assign(()=>{if(y)m.by=y;else delete m.by;},{real:true}));return;}
+    if(k==='adj'){const v=+t.value||0;act(Object.assign(()=>{if(v)m.adj=v;else delete m.adj;},{real:true}));return;}
     const v=k==='staff'?t.checked:t.value.trim();if(k==='name'&&!v)return;act(Object.assign(()=>{m[k]=v;if(k==='grade')m.lv='';},{real:true}));}
 });
 document.addEventListener('input',e=>{if(e.target.id==='q')openPanel('att',true);});
 $('#ov').addEventListener('click',e=>{if(e.target.id==='ov')closePanel();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(panel)closePanel();else if(sel){sel=null;render();}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(panel)closePanel();else if(sel){sel=null;render();}}
+  if(e.key==='Enter'&&e.target.id==='upw')$('#unlockGo').click();});
 setInterval(()=>document.querySelectorAll('[data-t]').forEach(el=>{const m=mins(+el.dataset.t);el.textContent=m+'분째';el.classList.toggle('late',m>=15);}),15000);
 
 render();
