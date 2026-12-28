@@ -14,8 +14,8 @@ function ded(p,S){
   if(t.to<=t.from)return t.max;
   return Math.min(1,(a-t.from)/(t.to-t.from))*t.max;
 }
-// 세부 실력(B1, B2…)이 있으면 같은 조 안에서 ±0.35 범위로 나눔. 숫자가 작을수록 잘 침
-const gv0=p=>{const b=GV[p.grade]??2,m=/^[A-Z](\d)$/.exec(p.lv||'');return m?b+0.35-(Math.min(5,Math.max(1,+m[1]))-1)*0.175:b;};
+// 세부 실력(B1, B2)이 있으면 같은 조 안에서 위·아래로 나눔: 1 은 +0.25, 2 는 −0.25, 없으면 그대로 (사장님: "세부실력은 1,2 정도만 해도 돼")
+const gv0=p=>{const b=GV[p.grade]??2,m=/^[A-Z](\d)$/.exec(p.lv||'');return m?b+(m[1]==='1'?0.25:-0.25):b;};
 // 환산 점수: 게임을 짤 때는 급수에서 나이만큼 깎은 이 점수를 쓴다
 const gv=(p,S)=>gv0(p)-ded(p,S);
 // 상위조 기준: 오늘 온 사람들이 나이로 평균 얼마나 깎였는지만큼 기준도 내린다 (출생연도가 없으면 예전과 같음)
