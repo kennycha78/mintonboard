@@ -5,7 +5,7 @@ const HIGH=3;                  // 이 점수 이상이면 상위조 (나이로 �
 // (30세 C조 = 45세 A조 = 55세 A조. 설정에서 바꿀 수 있음)
 const AGE={from:30,to:45,max:2};
 const YEAR=new Date().getFullYear();
-const ageOf=p=>p&&p.by?YEAR-p.by:null;
+const ageOf=p=>{const y=p?+p.by:0;return y>1900&&y<=YEAR?YEAR-y:null;};
 // 나이 때문에 깎는 급수 (출생연도가 없으면 0)
 function ded(p,S){
   const a=ageOf(p);if(a==null)return 0;
@@ -26,6 +26,30 @@ function hiThr(S){
 }
 const isHigh=(p,S,thr)=>(GV[p.grade]??2)-ded(p,S)>=thr-1e-9;
 const pk=(a,b)=>a<b?a+'|'+b:b+'|'+a;
+// 운영진이 초심자와 쳐 주는 게임: 양 팀이 모두 [상위조(B조 이상) 운영진 + 초심급(D조)] 인 게임.
+// 왜: 초심자도 잘 치는 사람과 쳐 볼 수 있어야 하는데, 그 부담은 일반 회원이 아니라 운영진이 진다.
+//     그래도 게임은 팽팽해야 하므로 운영진 A조가 D조와 한 팀이면 상대 팀도 운영진 B조 이상 + D조로 맞춘다
+//     (운영진 한 명에 D조 셋은 실력 차이가 커서 짜지 않는다).
+// 이런 게임은 운영진 한 사람당 하루 SVC게임까지 수준 섞임 벌점 없이 짠다 (설정 S.svc, 0이면 안 함). 그 뒤로는 일반 회원과 같은 기준.
+// P는 [팀1, 팀1, 팀2, 팀2] 순서. 돌려주는 값은 쳐 주는 운영진의 자리 번호
+const SVC=1;
+const FRESH=3*60000;   // 게임이 끝난 지 이만큼 안 된 사람은 '방금 친 사람'
+const svcCap=S=>S&&S.svc!=null?Math.max(0,+S.svc||0):SVC;
+// 초심급: D조, 또는 나이로 그만큼 내려간 사람 (상위조 기준에서 1.5급수 넘게 아래)
+const isBeg=(p,S,thr)=>(GV[p.grade]??2)-ded(p,S)<thr-1.5-1e-9;
+function svcIdx(P,S,thr){
+  if(!svcCap(S)||P.length<4)return [];
+  const sv=[];
+  for(const [a,b] of [[0,1],[2,3]]){
+    const ha=isHigh(P[a],S,thr),hb=isHigh(P[b],S,thr);
+    if(ha===hb)return [];
+    const h=ha?a:b;if(!P[h].staff||!isBeg(P[ha?b:a],S,thr))return [];
+    sv.push(h);
+  }
+  // 두 팀 실력 합이 한 급수 넘게 벌어지면 쳐 주는 게임으로 보지 않는다 (A+D 대 B+D 까지)
+  if(Math.abs(gv(P[0],S)+gv(P[1],S)-gv(P[2],S)-gv(P[3],S))>1+1e-9)return [];
+  return sv;
+}
 // 게임을 짜기 시작했는지 (첫 게임 짜기를 눌렀거나, 이미 진행 중인 모임)
 const started=S=>!!S.go||S.courts.some(Boolean)||S.hist.length>0;
 
@@ -36,9 +60,12 @@ function stats(S){
     const ps=g.p.map(id=>S.mem[id]).filter(Boolean);if(ps.length<4)return;
     const h=ps.filter(p=>isHigh(p,S,thr)).length,ty=h===4?'H':h===0?'L':'M';
     const m=ps.filter(p=>p.gender==='M').length,mixed=m===2&&ps[0].gender!==ps[1].gender;
+    const sv=svcIdx(ps,S,thr);
     g.p.forEach((id,i)=>{
-      const s=st[id]||(st[id]={done:0,all:0,H:0,M:0,L:0,X:0});
+      const s=st[id]||(st[id]={done:0,all:0,H:0,M:0,L:0,X:0,V:0,W:0});
       s.all++;if(done)s.done++;s[ty]++;if(mixed)s.X++;
+      // V: 운영진이 초심자와 쳐 준 횟수, W: 초심자가 그렇게 운영진과 쳐 본 횟수
+      if(sv.length)sv.includes(i)?s.V++:s.W++;
     });
     for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){
       const k=pk(g.p[i],g.p[j]);tog[k]=(tog[k]||0)+1;
@@ -49,7 +76,13 @@ function stats(S){
   S.hist.forEach(g=>add(g,true));
   S.courts.forEach(g=>g&&add(g,false));
   S.queue.forEach(g=>add({p:g},false));
-  return {st,tog,par,last,thr};
+  // 방금(FRESH 안에) 게임이 끝나 아직 쉬지 못한 사람. 기준 시각은 판에 적힌 가장 늦은 시각(마지막으로 끝나거나 시작하거나 온 때).
+  // 그 뒤로 쉬었다 오거나 다시 출석한 사람은 기다리기 시작한 시각이 달라지므로 빠진다
+  let ref=0;for(const id in S.present){const w=S.present[id].wait;if(w>ref)ref=w;}
+  S.courts.forEach(g=>{if(g&&g.t>ref)ref=g.t;});
+  const fresh=new Set();
+  S.hist.slice(-16).forEach(g=>{if(ref-g.e<FRESH)g.p.forEach(id=>{const r=S.present[id];if(r&&r.wait===g.e)fresh.add(id);});});
+  return {st,tog,par,last,thr,fresh};
 }
 
 function busyIds(S){
@@ -64,38 +97,64 @@ function activePairs(S,T){
   return S.pairs.filter(([a,b])=>(T.par[pk(a,b)]||0)<S.pairTarget);
 }
 
+// 게임 하나에 매기는 벌점의 무게 (낮을수록 좋은 게임). 가짜 회원으로 여러 상황 × 30일을 돌려 보며 맞춘 값이다.
+// 회원이 바라는 것 네 가지를 그대로 옮긴 것: 누구는 덜/더 치지 않게(eff·rank), 한쪽으로 기울지 않게(bal),
+// 같은 사람과 자꾸 만나지 않게(tog·par·b2b), 소외되지 않게(rank 로 오래 기다린 사람부터, odd 로 남3·여1 같은 게임 피하기)
+const WT={
+  eff:16,                          // 남보다 한 게임 더 친 사람을 넣을 때 (한 게임당)
+  rank:[50,30,20,12,8,4,2,1,0,0],  // 기다린 순서대로 주는 우선점. 앞사람을 건너뛸수록 손해가 크다
+  bal:14,                          // 두 팀 실력 차이(급수)의 제곱에 곱한다: 1급수 14, 1.5급수 32, 2급수 56
+  sig:3,                           // 양 팀 구성이 다를 때 (A+C 대 B+B)
+  spr:16,                          // 한 게임 안 실력 폭이 1급수를 넘는 만큼의 제곱에 곱한다: 폭 2급수 16, 3급수 64
+  svw:4,                           // 그 게임의 초심자가 이미 운영진과 쳐 본 횟수마다
+  tog:8,                           // 오늘 같은 게임에서 만난 횟수의 제곱에 곱한다: 1번 8, 2번 32, 3번 72
+  par:25,                          // 같은 파트너와 또 한 팀
+  b2b:16,                          // 바로 앞 게임에서 같이 친 사람과 또
+  // 혼복: 그 사람이 오늘 친 혼복 수(0,1,2,3번 이상)에 따라. 남복·여복이 먼저지만, 혼복을 아주 막으면
+  // 남3·여1 게임과 겹침이 늘어난다(모의시험). 설정 S.mix: 0 적게 · 1 보통 · 2 자주
+  mix:[[8,18,30,40],[4,8,13,18],[2,4,6,8]],
+  odd:170,                         // 남3·여1(여3·남1), 남남 대 여여 — 다른 길이 없을 때만
+  rest:40,                         // 방금 게임이 끝난 사람을 쉬지 않고 바로 또 넣을 때 (한 사람당). 기다리던 사람이 먼저다.
+                                   // 더 키우면 같이 끝난 사람끼리만 다시 묶여 겹침이 늘어난다(모의시험: 0→40 에서 5분 넘게 기다린 사람을 건너뛴 횟수 12.8→5.7, 겹침 33→34%)
+  res:6                            // 다음 게임을 미리 짤 때 묶지 않고 남겨 두는 대기자 수
+};
+const mixOf=S=>WT.mix[S&&S.mix!=null?Math.max(0,Math.min(2,Math.round(+S.mix)||0)):1];
+
 function cost(q,S,T,rank,minE,pairs,noise){
-  const P=q.map(id=>S.mem[id]),z={done:0,all:0,H:0,M:0,L:0,X:0};
-  const s=q.map(id=>T.st[id]||z),G=P.map(p=>gv(p,S)),hi=p=>isHigh(p,S,T.thr);
+  const P=q.map(id=>S.mem[id]),z={done:0,all:0,H:0,M:0,L:0,X:0,V:0,W:0};
+  const s=q.map(id=>T.st[id]||z),G=P.map(p=>gv(p,S));
   let c=0;
+  // 0) 운영진이 초심자와 쳐 주는 게임인지 (양 팀 모두 상위조 운영진 + 초심자)
+  const sv=svcIdx(P,S,T.thr);
   // 1) 공평성: 적게 친 사람, 오래 기다린 사람 우선
-  q.forEach((id,i)=>{c+=(eff(S,T,id)-minE)*16+rank[id];});
-  // 2) 실력 균형: 팀 합 차이, 같은 조합(AC vs AC) 선호 — 나이를 반영한 환산 점수로 본다
-  const t1=G[0]+G[1],t2=G[2]+G[3];
-  c+=Math.abs(t1-t2)*8;
+  const RK=WT.rank,last=RK.length-1;
+  q.forEach(id=>{const r=rank[id];c+=(eff(S,T,id)-minE)*WT.eff-RK[r==null||r>last?last:r];if(T.fresh&&T.fresh.has(id))c+=WT.rest;});
+  // 2) 실력 균형: 팀 합 차이(벌어질수록 훨씬 크게), 같은 조합(AC vs AC) 선호 — 나이를 반영한 환산 점수로 본다
+  const d=Math.abs(G[0]+G[1]-G[2]-G[3]);
+  c+=d*d*WT.bal;
   const sig=(a,b)=>[Math.round(a),Math.round(b)].sort().join('|');
-  if(sig(G[0],G[1])!==sig(G[2],G[3]))c+=3;
-  // 3) 상위조/하위조 게임 비율
-  const h=P.filter(hi).length,ty=h===4?'H':h===0?'L':'M';
-  P.forEach((p,i)=>{
-    const x=s[i];
-    if(hi(p)){if(ty==='M')c+=x.H<=x.M?9:2;}
-    else{if(ty==='M'&&x.M>x.L+1)c+=5;if(ty==='L')c+=x.L>=x.M?6:1;}
-  });
-  // 4) 성별: 남복/여복 우선, 혼복은 1게임 정도
+  if(sig(G[0],G[1])!==sig(G[2],G[3]))c+=WT.sig;
+  // 3) 급수에 맞춰: 네 사람의 실력이 한 급수 안에 모일수록 좋다. 벌어질수록 훨씬 크게 (A조와 D조가 한 게임이면 3급수)
+  //    예외는 운영진이 초심자와 쳐 주는 게임: 오늘 몫(하루 한 게임쯤)이 남은 운영진이면 이 벌점이 없다.
+  //    몫을 넘긴 운영진은 일반 회원과 같은 기준 (그 뒤를 더 크게 매기면 한쪽으로 기운 게임이 대신 짜인다 — 모의시험에서 확인)
+  const over=sv.filter(i=>(s[i].V||0)>=svcCap(S)).length;
+  c+=WT.spr*Math.max(0,Math.max(...G)-Math.min(...G)-1)**2*(sv.length?over/sv.length:1);
+  // 같이 치는 초심자: 아직 운영진과 못 쳐 본 사람부터 돌아가게
+  if(sv.length)s.forEach((x,i)=>{if(!sv.includes(i))c+=(x.W||0)*WT.svw;});
+  // 4) 성별: 남복/여복 우선. 혼복은 칠수록 조금씩 덜. 남3·여1 이나 남남 대 여여는 다른 길이 없을 때만
   const m=P.filter(p=>p.gender==='M').length;
   if(m===2){
-    if(P[0].gender!==P[1].gender)P.forEach((p,i)=>c+=s[i].X>=2?25:s[i].X>=1?12:3);
-    else c+=40;
-  }else if(m===1||m===3)c+=45;
-  // 5) 같은 사람과 반복 방지 (같은 게임 2회까지)
+    if(P[0].gender!==P[1].gender){const mx=mixOf(S);s.forEach(x=>{c+=mx[Math.min(x.X||0,mx.length-1)];});}
+    else c+=WT.odd;
+  }else if(m===1||m===3)c+=WT.odd;
+  // 5) 같은 사람과 겹치지 않게: 오늘 만난 횟수가 많을수록, 같은 파트너일수록, 바로 앞 게임에서 만났을수록
   const fixed=new Set(pairs.map(([a,b])=>pk(a,b)));
   for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){
     const k=pk(q[i],q[j]),same=(i<2)===(j<2);
     if(same&&fixed.has(k))continue;
-    const t=T.tog[k]||0;c+=t>=2?60:t===1?3:0;
-    if(same){const pc=T.par[k]||0;c+=pc>=1?8:0;}
-    if(T.last[q[i]]&&T.last[q[i]].includes(q[j]))c+=4;
+    const t=T.tog[k]||0;c+=t*t*WT.tog;
+    if(same)c+=(T.par[k]||0)*WT.par;
+    if(T.last[q[i]]&&T.last[q[i]].includes(q[j]))c+=WT.b2b;
   }
   // 6) 운영진은 약한 회원과 파트너
   [[0,1],[1,0],[2,3],[3,2]].forEach(([a,b])=>{
@@ -127,12 +186,15 @@ function eff(S,T,id){
 }
 
 function available(S,T,ex){
-  const b=busyIds(S);
+  // 순서: 방금 게임이 끝난 네 사람은 맨 뒤(기다리던 사람이 먼저), 그다음 적게 친 사람, 오래 기다린 사람
+  const b=busyIds(S),fr=id=>T.fresh&&T.fresh.has(id)?1:0;
   return Object.keys(S.present).filter(id=>{
     const r=S.present[id];return r.on&&!r.rest&&!b.has(id)&&S.mem[id]&&!(ex&&ex.has(id));
-  }).sort((a,b)=>eff(S,T,a)-eff(S,T,b)||S.present[a].wait-S.present[b].wait);
+  }).sort((a,b)=>fr(a)-fr(b)||eff(S,T,a)-eff(S,T,b)||S.present[a].wait-S.present[b].wait);
 }
 
+// 게임 하나 짜기. 기다린 순서 맨 앞사람은 반드시 넣고(아무도 계속 밀리지 않게), 나머지 셋은 그 뒤 아홉 명 중에서
+// 급수·성별·겹침이 가장 잘 맞는 사람으로 고른다. 돌려주는 값은 [팀1, 팀1, 팀2, 팀2], 맨 앞사람이 0번 자리
 function makeGame(S,opt={}){
   const T=stats(S),av=available(S,T,opt.ex);
   if(av.length<4)return null;
@@ -144,10 +206,14 @@ function makeGame(S,opt={}){
   });
   const rank={};av.forEach((id,i)=>rank[id]=i);
   const minE=eff(S,T,av[0]);
-  let best=null,bc=1e9;const n=pool.length;
-  for(let a=0;a<n;a++)for(let b=a+1;b<n;b++)for(let c=b+1;c<n;c++)for(let d=c+1;d<n;d++){
-    const A=pool[a],B=pool[b],C=pool[c],D=pool[d];
-    for(const q of [[A,B,C,D],[A,C,B,D],[A,D,B,C]]){
+  // 시합모드: 지정 파트너가 아직 코트에 있는 사람은 맨 앞이어도 파트너를 기다린다
+  const mate=id=>{const p=pairs.find(x=>x.includes(id));return p?(p[0]===id?p[1]:p[0]):null;};
+  const head=pool.find(id=>{const b=mate(id);return !b||av.includes(b);})||pool[0];
+  const rest=pool.filter(id=>id!==head),n=rest.length;
+  let best=null,bc=Infinity;
+  for(let b=0;b<n;b++)for(let c=b+1;c<n;c++)for(let d=c+1;d<n;d++){
+    const B=rest[b],C=rest[c],D=rest[d];
+    for(const q of [[head,B,C,D],[head,C,B,D],[head,D,B,C]]){
       const k=cost(q,S,T,rank,minE,pairs,opt.noise||0);
       if(k<bc){bc=k;best=q;}
     }
@@ -160,15 +226,17 @@ function makeGame(S,opt={}){
 function makeBatch(S,k){
   const T=stats(S),av=available(S,T);
   k=Math.min(k,Math.floor(av.length/4));if(k<1)return [];
-  const pairs=activePairs(S,T),rank={};av.forEach((id,i)=>rank[id]=i);
+  // k게임을 한꺼번에 짤 때는 앞에서 4k−3번째까지를 똑같이 맨 앞으로 본다: 먼저 온(오래 기다린) 사람은 이번에 치고,
+  // 끝의 서너 자리만 그 뒤 사람들 중 잘 맞는 사람으로 고른다
+  const pairs=activePairs(S,T),rank={};av.forEach((id,i)=>rank[id]=Math.max(0,i-(4*k-4)));
   const minE=eff(S,T,av[0]);
   const best3=q=>{
-    const [A,B,C,D]=q;let b=null,bc=1e9;
+    const [A,B,C,D]=q;let b=null,bc=Infinity;
     for(const x of [[A,B,C,D],[A,C,B,D],[A,D,B,C]]){const c=cost(x,S,T,rank,minE,pairs,0);if(c<bc){bc=c;b=x;}}
     return {q:b,c:bc};
   };
-  const used=new Set(),G=[];
-  for(let i=0;i<k;i++){const g=makeGame(S,{ex:used});if(!g)break;g.forEach(id=>used.add(id));G.push(best3(g));}
+  const used=new Set(),keep=new Set(),G=[];
+  for(let i=0;i<k;i++){const g=makeGame(S,{ex:used});if(!g)break;g.forEach(id=>used.add(id));keep.add(g[0]);G.push(best3(g));}
   let better=true,guard=0;
   while(better&&guard++<40){
     better=false;
@@ -178,9 +246,17 @@ function makeBatch(S,k){
         const ni=best3(qi),nj=best3(qj);
         if(ni.c+nj.c<G[i].c+G[j].c-1e-6){G[i]=ni;G[j]=nj;better=true;}
       }
+      // 두 명씩 맞바꾸기 (한 명씩 바꿔서는 못 가는 조합: 운영진 둘이 하위조를 한 명씩 맡는 게임 등)
+      for(let j=i+1;j<G.length;j++)for(let a2=a+1;a2<4;a2++)for(let b=0;b<4;b++)for(let b2=b+1;b2<4;b2++){
+        const qi=G[i].q.slice(),qj=G[j].q.slice();[qi[a],qj[b]]=[qj[b],qi[a]];[qi[a2],qj[b2]]=[qj[b2],qi[a2]];
+        const ni=best3(qi),nj=best3(qj);
+        if(ni.c+nj.c<G[i].c+G[j].c-1e-6){G[i]=ni;G[j]=nj;better=true;}
+      }
+      // 뽑히지 않은 대기자와 바꾸기 (맨 앞에서 뽑힌 사람은 빼지 않는다)
       for(const id of av){
         if(used.has(id))continue;
-        const qi=G[i].q.slice(),old=qi[a];qi[a]=id;const ni=best3(qi);
+        const qi=G[i].q.slice(),old=qi[a];if(keep.has(old))continue;
+        qi[a]=id;const ni=best3(qi);
         if(ni.c<G[i].c-1e-6){G[i]=ni;used.delete(old);used.add(id);better=true;}
       }
     }
@@ -190,13 +266,23 @@ function makeBatch(S,k){
 
 const heldCourts=S=>Object.keys(S.hold||{}).map(Number).filter(c=>c<S.nC&&!S.courts[c]);
 
+// 미리 짜 두는 다음 게임 수: 설정값(qLen)까지. 다만 기다리는 사람 중 WT.res 명은 묶지 않고 남겨 둔다.
+// 왜: 대기자를 미리 다 묶어 두면, 코트가 끝났을 때 새 게임을 짤 사람이 방금 끝난 4명뿐이라 같은 사람끼리 또 붙는다
+//     (26명·4코트에서 미리 2게임을 짜 두면 만남의 절반이 겹침 — 모의시험에서 확인)
+function qGoal(S){
+  const w=available(S,stats(S)).length+S.queue.length*4;
+  return Math.max(0,Math.min(+S.qLen||0,Math.floor((w-WT.res)/4)));
+}
+
 function refill(S){
+  if(S.hold&&!S.courts.some(Boolean))S.hold={};
   if(!started(S)||heldCourts(S).length)return;
-  while(S.queue.length<S.qLen){const g=makeGame(S);if(!g)break;S.queue.push(g);}
+  const goal=qGoal(S);
+  while(S.queue.length<goal){const g=makeGame(S);if(!g)break;S.queue.push(g);}
 }
 
 function fillCourt(S,i,now){
-  if(S.courts[i])return;
+  if(i>=S.nC||S.courts[i])return;
   const g=S.queue.length?S.queue.shift():makeGame(S);
   if(g){S.courts[i]={p:g,t:now};if(S.hold)delete S.hold[i];}
   refill(S);
@@ -218,16 +304,21 @@ function startGames(S,now){
   fillMany(S,S.courts.map((c,i)=>i),now);
 }
 
+// 같은 게임에서 방금 나온 사람이 셋 이상 다시 모이는지
+const sameAgain=(n,p)=>!!n&&n.filter(id=>p.includes(id)).length>=3;
+
 function endCourt(S,i,now){
   const g=S.courts[i];if(!g)return;
   S.hist.push({p:g.p,c:i,t:g.t,e:now});
   g.p.forEach(id=>{if(S.present[id])S.present[id].wait=now;});
   S.courts[i]=null;
   S.hold=S.hold||{};
-  // 방금 끝난 4명이 그대로 다시 붙게 되면, 이 코트는 비워 두고 다른 코트가 끝날 때 섞어서 짠다
+  // 코트 수를 줄인 뒤 남아 있던 게임: 끝나면 그 코트는 닫는다. 그 네 사람이 나왔으니 비워 두었던 코트가 있으면 이제 섞어서 채운다
+  if(i>=S.nC){fillMany(S,heldCourts(S),now);return;}
+  // 방금 끝난 4명 중 셋 이상이 그대로 다시 붙게 되면(기다리는 사람이 거의 없을 때),
+  // 이 코트는 잠깐 비워 두고 다른 코트가 끝날 때 두 코트 사람을 섞어서 짠다
   if(!S.queue.length&&S.courts.some(Boolean)){
-    const n=makeGame(S);
-    if(n&&n.every(id=>g.p.includes(id))){S.hold[i]=g.p.slice();return;}
+    if(sameAgain(makeGame(S),g.p)){S.hold[i]=g.p.slice();return;}
   }
   fillMany(S,[i].concat(heldCourts(S)),now);
 }
@@ -238,10 +329,86 @@ function relHold(S,now){
   heldCourts(S).forEach(c=>{
     const n=S.queue.length?S.queue[0]:makeGame(S);
     if(!n)return;
-    if(n.every(id=>S.hold[c].includes(id))&&S.courts.some(Boolean))return;
+    if(sameAgain(n,S.hold[c])&&S.courts.some(Boolean))return;
     fillMany(S,[c],now);
   });
   Object.keys(S.hold).forEach(c=>{if(S.courts[c]||c>=S.nC)delete S.hold[c];});
+}
+
+// 코트에서 치던 사람이 빠질 때(쉬기·귀가) 그 자리에 넣을 사람: 기다리는 사람 중 그 게임에 가장 잘 맞는 사람
+function pickSub(S,ci,seat){
+  const g=S.courts[ci];if(!g)return null;
+  const T=stats(S),av=available(S,T);if(!av.length)return null;
+  const rank={};av.forEach((id,i)=>rank[id]=i);
+  const minE=eff(S,T,av[0]),pairs=activePairs(S,T);
+  let best=null,bc=Infinity;
+  av.slice(0,10).forEach(id=>{const q=g.p.slice();q[seat]=id;const c=cost(q,S,T,rank,minE,pairs,0);if(c<bc){bc=c;best=id;}});
+  return best;
+}
+// 치던 사람을 코트에서 뺀다. 바꿔 넣을 사람이 없으면 그 게임을 풀고(기록에 남기지 않음) 나머지 셋을 대기로 돌린 뒤,
+// 다른 코트가 끝날 때 섞어서 다시 짜도록 그 코트를 비워 둔다. 돌려주는 값: 빠졌으면 true
+function subOut(S,id,now){
+  const ci=S.courts.findIndex(g=>g&&g.p.includes(id));if(ci<0)return false;
+  const g=S.courts[ci],seat=g.p.indexOf(id);
+  let sub=pickSub(S,ci,seat);
+  // 기다리는 사람이 모두 다음 게임에 묶여 있으면 맨 뒤 게임을 풀어 거기서 고른다
+  if(!sub&&S.queue.length){S.queue.pop();sub=pickSub(S,ci,seat);}
+  // 시작 시각은 그대로 둔다: 같은 순간에 다른 운영진이 누른 그 게임의 「게임 종료」가 그대로 듣고, 시계도 0분으로 돌아가지 않는다
+  if(sub){g.p[seat]=sub;return true;}
+  S.courts[ci]=null;S.hold=S.hold||{};if(ci<S.nC)S.hold[ci]=g.p.filter(x=>x!==id);
+  return true;
+}
+
+// 다음 게임 하나를 다시 짜기 (noise 를 주면 조금 다른 조합이 나온다)
+function replaceQueue(S,gi,noise){
+  S.queue.splice(gi,1);const g=makeGame(S,{noise});if(g)S.queue.splice(gi,0,g);refill(S);
+}
+function dropFromQueue(S,id){const gi=S.queue.findIndex(q=>q.includes(id));if(gi>=0)replaceQueue(S,gi,0);}
+// 자리를 비웠다 돌아온 사람은 그동안 못 친 게임을 한꺼번에 몰아 치지 않게, 지금 평균에 맞춰 준다
+function catchUp(S,id){
+  const r=S.present[id];if(!r)return;
+  const T=stats(S),on=Object.keys(S.present).filter(k=>S.present[k].on&&k!==id);
+  if(!on.length||!S.hist.length)return;
+  const all=k=>(T.st[k]||{}).all||0,avg=on.reduce((s,k)=>s+all(k)+(S.present[k].off||0),0)/on.length;
+  r.off=Math.max(r.off||0,Math.floor(avg)-all(id));
+}
+// 출석 (퇴장했다 다시 온 사람 포함)
+function doIn(S,id,now){
+  const r=S.present[id];
+  if(r){r.on=true;r.rest=false;r.wait=now;catchUp(S,id);}else checkIn(S,id,now);
+  relHold(S,now);refill(S);
+}
+// 오늘 귀가: 치는 중이면 다른 사람으로 바꾸고, 다음 게임에 들어 있었으면 그 게임을 다시 짠다
+function setOut(S,id,now){
+  const r=S.present[id];if(!r||!r.on)return;
+  subOut(S,id,now);r.on=false;dropFromQueue(S,id);
+  relHold(S,now);refill(S);
+}
+// 잠시 쉬기 / 다시 들어가기
+function setRest(S,id,v,now){
+  const r=S.present[id];if(!r||!r.on)return;
+  if(v){if(r.rest)return;subOut(S,id,now);r.rest=true;dropFromQueue(S,id);}
+  else{if(!r.rest)return;r.rest=false;r.wait=now;catchUp(S,id);}
+  relHold(S,now);refill(S);
+}
+// 어느 게임의 몇 번째 자리에 있는지. key 는 그 게임을 알아보는 값 (코트: 코트 번호와 시작 시각, 다음 게임: 네 사람)
+const qkey=q=>q.slice().sort().join(',');
+function findSeat(S,id){
+  for(let g=0;g<S.courts.length;g++){const c=S.courts[g];if(c){const i=c.p.indexOf(id);if(i>=0)return {w:'c',g,i,key:'c'+g+':'+c.t,p:c.p};}}
+  for(let g=0;g<S.queue.length;g++){const i=S.queue[g].indexOf(id);if(i>=0)return {w:'q',g,i,key:'q'+qkey(S.queue[g]),p:S.queue[g]};}
+  return null;
+}
+// 자리 바꾸기. a = {id,key,i}: 게임 속 사람, b = {id,key,i} 또는 기다리는 사람 {id}.
+// 누른 뒤에 판이 바뀌었으면(그 사람이 이미 그 자리에 없으면) 아무것도 하지 않는다 — 여러 기기가 같이 눌러도 엉뚱한 사람이 바뀌지 않게
+function swapSeats(S,a,b){
+  const sa=findSeat(S,a.id);if(!sa||sa.key!==a.key||sa.i!==a.i)return false;
+  if(b.key==null){
+    const r=S.present[b.id];
+    if(!r||!r.on||r.rest||!S.mem[b.id]||findSeat(S,b.id))return false;
+    sa.p[sa.i]=b.id;return true;
+  }
+  const sb=findSeat(S,b.id);if(!sb||sb.key!==b.key||sb.i!==b.i)return false;
+  sa.p[sa.i]=b.id;sb.p[sb.i]=a.id;return true;
 }
 
 function checkIn(S,id,now){
@@ -251,4 +418,4 @@ function checkIn(S,id,now){
   S.present[id]={on:true,rest:false,off:Math.floor(avg),wait:now};
 }
 
-if(typeof module!=='undefined')module.exports={GV,AGE,YEAR,gv,gv0,ded,ageOf,isHigh,hiThr,pk,started,stats,makeGame,makeBatch,refill,fillCourt,fillMany,startGames,endCourt,relHold,checkIn,busyIds,eff,adjOf,available,heldCourts};
+if(typeof module!=='undefined')module.exports={GV,AGE,YEAR,SVC,WT,mixOf,pickSub,subOut,replaceQueue,dropFromQueue,catchUp,doIn,setOut,setRest,qkey,findSeat,swapSeats,svcCap,svcIdx,isBeg,cost,gv,gv0,ded,ageOf,isHigh,hiThr,pk,started,stats,makeGame,makeBatch,qGoal,refill,fillCourt,fillMany,startGames,endCourt,relHold,checkIn,busyIds,eff,adjOf,available,heldCourts};
