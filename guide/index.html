@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>민턴보드 쓰는 순서</title>
+<meta name="claude:search" content="배드민턴 모임 게임판 민턴보드를 모임 날 어떤 순서로 누르는지 보여 주는 한 장짜리 인포그래픽입니다. 밴드 참가자 사진 올리기, 온 사람 이름 누르기, 첫 게임 짜기, 늦게 온 사람 전부 출석, 게임 종료, 마감의 여섯 단계를 위에서 아래로 따라 읽습니다. 초록 코트색 바탕에 노란 번호와 실제 단추 모양이 그려진 순서도, 사용 흐름도입니다.">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--paper:#f3f2ec;--ink:#16201c;--mut:#5d6a64;--card:#fff;--line:#dcdcd3;--deep:#0b4d3d;--court:#13795f;--yel:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 "Noto Sans KR","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,h3,p,ol{margin:0}
+.hero{background:var(--deep);color:#fff}
+.in{max-width:480px;margin:0 auto;padding:24px 18px}
+.eye{font-size:14px;font-weight:700;color:var(--yel)}
+h1{font-weight:900;font-size:38px;line-height:1.15;letter-spacing:-1px;margin-top:4px}
+.lead{margin-top:10px;font-size:19px;font-weight:500;color:#e6f4ee;text-wrap:balance}
+main{max-width:480px;margin:0 auto;padding:26px 18px 40px;display:grid;gap:34px}
+.when{display:inline-block;justify-self:start;padding:3px 12px;border-radius:20px;background:var(--deep);color:#fff;font-size:14px;font-weight:700}
+.steps{list-style:none;padding:0;display:grid;gap:0}
+.steps>li{position:relative;display:grid;grid-template-columns:44px 1fr;column-gap:12px;padding-bottom:30px}
+.steps>li:not(:last-child)::before{content:"";position:absolute;left:21px;top:48px;bottom:4px;border-left:3px dashed #b9bdb2}
+.steps>li:not(:last-child)::after{content:"";position:absolute;left:15px;bottom:0;border:8px solid transparent;border-top-color:#b9bdb2;border-bottom:0}
+.n{width:44px;height:44px;border-radius:50%;background:var(--yel);color:#1b1b1b;font-weight:900;font-size:22px;display:grid;place-items:center}
+.s{display:grid;gap:10px;padding-top:2px}
+h3{font-size:21px;font-weight:900;line-height:1.3}
+.cap{font-size:15px;color:var(--mut);line-height:1.5}
+.scr{position:relative;padding:28px 12px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);display:grid;gap:8px}
+.scr::before{content:"게임판 화면";position:absolute;top:7px;left:13px;font-size:12px;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.who{flex:1 1 74px;display:flex;justify-content:space-between;align-items:center;min-height:42px;padding:0 9px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:15px;white-space:nowrap}
+.who small{font-weight:500;font-size:12px;color:var(--mut)}
+.who.on{background:var(--deep);border-color:var(--deep);color:#fff}.who.on small{color:#bfe3d6}
+.b{display:flex;align-items:center;justify-content:center;text-align:center;min-height:46px;padding:6px 14px;border-radius:10px;font-weight:700;font-size:17px}
+.b.go{background:var(--yel);color:#1b1b1b}.b.end{background:var(--deep);color:#fff}.b.pl{background:#fff;border:1px solid var(--line);font-size:15px}
+.k{display:inline-block;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:#fff;font-weight:700;font-size:.94em;line-height:1.55;white-space:nowrap}
+.res{padding:10px 12px;border-radius:10px;background:#e4f1ea;font-size:15px;font-weight:500}
+.res b{font-weight:900}
+section{border-top:3px solid var(--ink);padding-top:14px;display:grid;gap:12px}
+h2{font-weight:900;font-size:24px;line-height:1.25}
+dl{margin:0;display:grid;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+dl>div{padding:12px 16px;display:grid;gap:3px}dl>div+div{border-top:1px solid var(--line)}
+dt{font-weight:900}dd{margin:0;font-size:16px;color:#2c3a34}
+footer{max-width:480px;margin:0 auto;padding:0 18px 36px;color:var(--mut);font-size:14px}
+@page{size:A4;margin:12mm}
+@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}.steps>li,dl>div,.scr{break-inside:avoid}h2{break-after:avoid}.dl{display:none}main{gap:16px;padding:18px 18px 8px}.steps>li{padding-bottom:20px}.steps>li:last-child{padding-bottom:0}footer{padding-bottom:0}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="in">
+  <p class="eye">운영진용 · 모임 날 누르는 순서</p>
+  <h1>민턴보드<br>쓰는 순서</h1>
+  <p class="lead">사진 한 번, 이름 누르기, 전부 출석.<br>나머지는 게임판이 합니다.</p>
+</div></header>
+
+<main>
+<ol class="steps">
+  <li><span class="n">1</span><div class="s">
+    <span class="when">체육관 도착 · 1분</span>
+    <h3>밴드 참가자 사진을 올립니다</h3>
+    <div class="scr" role="img" aria-label="참가자 사진 넣기 단추, 그 아래 오늘 올 사람으로 올리기 단추">
+      <span class="b end">참가자 사진 넣기</span>
+      <span class="b go">아직 다 안 왔음 · 26명을 오늘 올 사람으로 올리기</span>
+    </div>
+    <p class="cap">밴드 참가신청서 화면을 캡처(여러 장 가능) → <b class="k">출석·게스트</b> → <b class="k">참가자 사진 넣기</b> → <b class="k">오늘 올 사람으로 올리기</b>. 겹쳐 찍힌 사람은 한 번만 들어갑니다.</p>
+    <p class="res"><b>이때는 아무도 출석이 아닙니다.</b> 게임판에 오늘 올 사람 이름만 깔립니다. 회원이 150명이어도 오늘 올 사람만 보입니다.</p>
+  </div></li>
+
+  <li><span class="n">2</span><div class="s">
+    <span class="when">사람들이 오는 대로</span>
+    <h3>온 사람 이름만 누릅니다</h3>
+    <div class="scr" role="img" aria-label="이름 단추 여섯 개. 온 사람 넷은 초록, 안 온 둘은 흰색">
+      <div class="row"><span class="who on">김하나<small>A</small></span><span class="who on">이두리<small>B</small></span><span class="who on">박세찬<small>C</small></span></div>
+      <div class="row"><span class="who on">최네모<small>B</small></span><span class="who">정다섯<small>D</small></span><span class="who">강여섯<small>C</small></span></div>
+    </div>
+    <p class="cap">초록이 온 사람입니다. 잘못 눌렀으면 한 번 더 누릅니다.</p>
+  </div></li>
+
+  <li><span class="n">3</span><div class="s">
+    <span class="when">10명이 되면</span>
+    <h3>첫 게임 짜기를 누릅니다</h3>
+    <div class="scr" role="img" aria-label="노란 단추 첫 게임 짜기"><span class="b go">첫 게임 짜기</span></div>
+    <p class="res">온 사람 수만큼만 코트가 돕니다. <b>10명이면 2코트</b>, 나머지 2명은 대기.</p>
+  </div></li>
+
+  <li><span class="n">4</span><div class="s">
+    <span class="when">게임이 도는 동안</span>
+    <h3>늦게 온 사람은 이름을 누르거나, 한 번에 전부 출석</h3>
+    <div class="scr" role="img" aria-label="아직 안 온 사람 칸. 이름 세 개와 노란 단추 아직 안 온 16명 전부 출석, 흰 단추 방금 누른 것 되돌리기">
+      <div class="row"><span class="who">정다섯<small>D</small></span><span class="who">강여섯<small>C</small></span><span class="who">조일곱<small>B</small></span></div>
+      <span class="b go">아직 안 온 16명 전부 출석</span>
+      <span class="b pl">방금 누른 것 되돌리기</span>
+    </div>
+    <p class="cap"><b class="k">출석·게스트</b>를 다시 열 필요가 없습니다. 게임판의 <b>「아직 안 온 사람」</b> 칸에서 누릅니다. 거의 다 왔으면 <b class="k">전부 출석</b> 한 번. 잘못 눌렀으면 바로 아래 <b class="k">되돌리기</b>.</p>
+    <p class="res"><b>결국 안 온 사람</b>은 전부 출석 뒤에 이름 → <b>오늘 귀가</b>를 눌러 빼 줍니다. 안 빼면 게임에 들어갑니다.</p>
+  </div></li>
+
+  <li><span class="n">5</span><div class="s">
+    <span class="when">게임이 끝날 때마다</span>
+    <h3>그 코트의 게임 종료를 누릅니다</h3>
+    <div class="scr" role="img" aria-label="짙은 초록 단추 게임 종료"><span class="b end">게임 종료</span></div>
+    <p class="cap">다음 4명이 그 코트로 들어갑니다. 누가 칠지는 게임판이 정합니다.</p>
+  </div></li>
+
+  <li><span class="n">6</span><div class="s">
+    <span class="when">다 끝나면</span>
+    <h3>오늘 모임 마감</h3>
+    <p><b class="k">설정</b> → <b class="k">오늘 모임 마감</b> (두 번)</p>
+    <p class="cap">출석과 기록이 비워지고, 회원과 규칙은 남습니다.</p>
+  </div></li>
+</ol>
+
+<section>
+  <h2>중간에 생기는 일</h2>
+  <dl>
+    <div><dt>자리를 바꾸고 싶다</dt><dd>이름을 누르고 → 바꿀 사람 이름을 누릅니다</dd></div>
+    <div><dt>전화가 와서 빠진다</dt><dd>이름 → <b class="k">잠시 쉬기</b>. 치던 사람이면 대기자가 대신 들어갑니다</dd></div>
+    <div><dt>사진에 없는 사람이 왔다</dt><dd><b class="k">출석·게스트</b> → 게스트 추가</dd></div>
+    <div><dt>여자 회원이다</dt><dd>이름 → <b class="k">남 → 여자로 바꾸기</b>. 한 번만 하면 됩니다</dd></div>
+  </dl>
+</section>
+
+<section>
+  <h2>사람을 정해서 규칙 넣기</h2>
+  <p class="cap"><b class="k">설정</b> → <b>규칙</b> 칸에 한 줄씩 적고 <b class="k">규칙 넣기</b>. 지우기 전까지 매번 반영합니다.</p>
+  <dl>
+    <div><dt>홍길동은 김영희와 치지 않게</dt><dd>두 사람을 같은 게임에 넣지 않습니다</dd></div>
+    <div><dt>홍길동과 김영희는 같은 팀 안 되게</dt><dd>한 팀은 안 되고, 상대 팀으로는 만납니다</dd></div>
+    <div><dt>김영희는 혼복 제외</dt><dd>남녀가 섞인 게임에 넣지 않습니다. 여복을 못 짜는 동안은 기다립니다</dd></div>
+  </dl>
+  <p class="cap">이 세 가지 꼴만 읽습니다. 이름은 게임판에 적힌 글자 그대로 적고, 한 번이라도 온 적 있는 회원이어야 합니다.</p>
+</section>
+</main>
+<footer><p class="dl"><a href="minton-guide.pdf">PDF로 받기</a> · <a href="../">게임판 열기</a></p>2026년 12월 29일 판 기준 · 그림 속 이름은 모두 예시</footer>
+</body>
+</html>
