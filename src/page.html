@@ -332,10 +332,8 @@ function adopt(r){
 }
 async function initSheet(){
   const c=sheetCfg();
-  if(!c.url||!c.pw){
-    fallback();setSt(c.url?'설정에서 비밀번호를 넣어주세요':'설정에서 구글시트를 연결해 주세요');
-    if(c.url){connMsg='이 기기는 아직 구글시트에 연결되지 않았습니다. 「설정」에서 비밀번호를 넣어 주세요.';render();}
-    return;}
+  if(!c.url){fallback();setSt('설정에서 구글시트를 연결해 주세요');return;}
+  // 비밀번호를 넣지 않은 기기도 먼저 연결해 본다: 시트 스크립트에 비밀번호를 두지 않았으면 그대로 연결된다
   sheet={url:c.url,pw:c.pw,ver:-1,ready:false};loaded=true;connect();
 }
 async function connect(){
@@ -343,8 +341,11 @@ async function connect(){
   let r;try{r=await call({op:'get'});}catch(e){r={ok:false,err:'net'};}
   if(!r||!r.ok){
     if(r&&r.err==='pw'){
+      // 시트에 비밀번호가 걸려 있다. 이 기기에 넣은 적이 없으면 '아직 연결 안 됨', 넣었는데 틀리면 '맞지 않음'
+      const none=!sheet.pw;
       sheet=null;loaded=false;fallback();
-      connMsg='구글시트 비밀번호가 맞지 않아 연결되지 않았습니다. 「설정」에서 다시 넣어 주세요.';setSt('비밀번호가 맞지 않아요');render();return;}
+      connMsg=none?'이 기기는 아직 구글시트에 연결되지 않았습니다. 「설정」에서 비밀번호를 넣어 주세요.':'구글시트 비밀번호가 맞지 않아 연결되지 않았습니다. 「설정」에서 다시 넣어 주세요.';
+      setSt(none?'설정에서 비밀번호를 넣어주세요':'비밀번호가 맞지 않아요');render();return;}
     // 인터넷 문제: 샘플로 넘어가지 않고(가짜 판을 진짜로 착각하지 않게) 연결될 때까지 다시 시도한다
     netBad++;setSt('구글시트에 연결하지 못했어요 · 다시 시도 중');render();setTimeout(connect,5000);return;
   }
@@ -1237,8 +1238,8 @@ function openPanel(p,keep){
   if(p==='set'){
     const sc=sheetCfg(),mx=Math.min(2,Math.max(0,Math.round(+(S.mix??1))||0));
     h=`<h2>설정 ${close}</h2>
-    ${window.claude?'':`<h3>구글시트 연결</h3><p>운영진 모두 같은 주소와 비밀번호를 넣으면 같은 게임판을 함께 씁니다. 이 기기에만 기억됩니다.</p>
-    <div class="row"><input id="su" placeholder="웹앱 주소 (https://script.google.com/...)" value="${esc(sc.url)}" style="flex:1 1 320px"><input id="sp" type="password" placeholder="비밀번호" value="${esc(sc.pw)}"><button class="pri" id="sheetSave">연결</button></div>`}
+    ${window.claude?'':`<h3>구글시트 연결</h3><p>같은 주소를 쓰는 기기는 모두 같은 게임판을 함께 씁니다. 비밀번호는 시트에 걸어 두었을 때만 넣습니다(걸지 않았으면 비워 둡니다). 이 기기에만 기억됩니다.</p>
+    <div class="row"><input id="su" placeholder="웹앱 주소 (https://script.google.com/...)" value="${esc(sc.url)}" style="flex:1 1 320px"><input id="sp" type="password" placeholder="비밀번호 (걸어 두었을 때만)" value="${esc(sc.pw)}"><button class="pri" id="sheetSave">연결</button></div>`}
     <div class="row">코트 수 <input id="nc" type="number" min="1" max="8" value="${S.nC}" style="width:80px"> 다음 게임 미리 보여 주기: 최대 <input id="ql" type="number" min="0" max="4" value="${S.qLen}" style="width:80px">게임</div>
     <p style="font-size:14px;color:var(--mut)">다음 게임은 기다리는 사람이 넉넉할 때만 미리 정합니다. 기다리는 사람을 미리 다 묶어 두면, 코트가 끝났을 때 방금 친 사람끼리 또 만나게 되기 때문입니다. 코트 수를 줄이면 치고 있던 게임은 끝까지 치고 그 코트만 닫힙니다.</p>
     <div class="row">출석 <input id="ms" type="number" min="4" max="40" value="${esc(S.minStart||10)}" style="width:80px">명이 모이면 첫 게임을 짤 수 있음</div>
