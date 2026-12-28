@@ -137,6 +137,7 @@ body.view .chip small{font-size:16px;font-weight:700}
   <section class="courts" id="courts"></section>
   <aside class="side">
     <div class="box"><h2>다음 게임 <span>코트가 비면 위에서부터 들어갑니다</span></h2><div id="queue"></div></div>
+    <div class="box" id="expBox" data-staff style="display:none"></div>
     <div class="box"><h2>대기 중 <span id="wc"></span></h2><div class="wait" id="wait"></div>
       <div class="legend">친 게임 수 <span class="c0">0~1</span><span class="c2">2</span><span class="c3">3</span><span class="c4">4</span><span class="c5">5+</span><span style="background:#ffb8d9;margin-inline-start:8px">분홍 = 여자 회원</span></div></div>
     <div class="box" id="restBox"><h2>쉬는 중</h2><div class="wait" id="rest"></div></div>
@@ -184,6 +185,9 @@ function fix(){
     if(typeof p.lv==='string'&&/^[A-D][03-9]$/.test(p.lv))p.lv=p.lv[0]+'2';});
   if(!obj(S))S=blank();
   ['present','hold'].forEach(k=>{if(!obj(S[k]))S[k]={};});
+  // 오늘 올 사람(S.exp: 밴드 참가자로 올려 둔 사람)과 운영진이 적어 둔 규칙(S.rules). 쓴 적이 없으면 칸 자체를 만들지 않는다(옛 판이 저장한 자료와 똑같이 남게)
+  if(S.exp!==undefined){if(!obj(S.exp))delete S.exp;else Object.keys(S.exp).forEach(k=>{if(S.exp[k])S.exp[k]=1;else delete S.exp[k];});}
+  if(S.rules!==undefined)S.rules=(Array.isArray(S.rules)?S.rules:[]).filter(r=>obj(r)&&typeof r.a==='string'&&(r.k==='nomix'||((r.k==='no'||r.k==='nopar')&&typeof r.b==='string'&&r.b!==r.a))).slice(0,80);
   ['courts','queue','hist','pairs'].forEach(k=>{if(!Array.isArray(S[k]))S[k]=[];});
   Object.keys(S.present).forEach(k=>{
     const r=S.present[k];if(!obj(r)){delete S.present[k];return;}
@@ -471,7 +475,7 @@ function endSession(onlyOld){
     if((S.sid||'')!==sid0)return;
     if(onlyOld&&!oldSession()){flash('그 사이 다른 기기에서 그 모임을 이어서 하고 있습니다. 마감하지 않았습니다.');return;}
     M=M.filter(m=>!m.guest);
-    S=Object.assign(blank(),{mode:S.mode,nC:S.nC,qLen:S.qLen,pairTarget:S.pairTarget,minStart:S.minStart,age:S.age,pin:S.pin,svc:svcCap(S),mix:S.mix,sid:uid()});
+    S=Object.assign(blank(),{mode:S.mode,nC:S.nC,qLen:S.qLen,pairTarget:S.pairTarget,minStart:S.minStart,age:S.age,pin:S.pin,svc:svcCap(S),mix:S.mix,sid:uid()},S.rules&&S.rules.length?{rules:S.rules}:{});
   },{free:true});
 }
 // 마지막으로 무슨 일이 있었던 시각 (지난 모임이 마감되지 않고 남아 있는지 보려고)
@@ -515,6 +519,9 @@ const sexBtn=id=>{const f=S.mem[id]&&S.mem[id].gender==='F';return `<button data
 // 오늘만 게임 수 조정 바꾸기 단추
 const adjBtns=id=>[[-1,'−1 덜'],[0,'보통'],[1,'+1 더'],[2,'+2 더']].map(([v,t])=>`<button data-adj="${v}" data-id="${esc(id)}"${adjOf(S,id)===v?' class="pri" style="outline:3px solid #fff;outline-offset:-3px"':''}>${t}</button>`).join('');
 const mins=t=>Math.max(0,Math.floor((now()-t)/60000));
+// 오늘 올 사람(밴드 참가자로 올려 둔 사람)과, 그 가운데 아직 한 번도 출석하지 않은 사람 (왔다가 퇴장한 사람은 넣지 않는다)
+const expIds=()=>Object.keys(S.exp||{}).filter(id=>S.mem[id]);
+const notYet=()=>expIds().filter(id=>!S.present[id]);
 function render(){
   sync();const T=stats(S),go=started(S),need=S.minStart||10,t=now();
   document.body.classList.toggle('view',!staffMode);
@@ -550,12 +557,14 @@ function render(){
     :`<div class="hint" style="flex-wrap:wrap">${esc(name(sel.id))} 님과 바꿀 사람을 누르세요 (대기 중인 사람도 가능)<button id="cancelSel">취소</button><span>또는</span><button data-sx="rest">잠시 쉬기</button><button data-sx="out">오늘 귀가</button><button data-sex="${esc(sel.id)}" data-v="${S.mem[sel.id]&&S.mem[sel.id].gender==='F'?'F':'M'}">${S.mem[sel.id]&&S.mem[sel.id].gender==='F'?'여 → 남자로 바꾸기':'남 → 여자로 바꾸기'}</button><button data-fix="${esc(sel.id)}">이름·급수 고치기</button><span>오늘 게임 수</span>${adjBtns(sel.id)}</div>`):'';
   if(!go&&staffMode){
     // 게임을 짜기 전: 전체 회원을 보여 주고, 온 사람 이름을 눌러 출석
-    const list=M.slice().sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+    // 밴드 참가자를 「오늘 올 사람」으로 올려 두었으면 그 사람들(과 이미 출석한 사람)만 보여 준다. 회원이 150명이어도 오늘 올 사람만 보면 된다
+    const ex=expIds(),today=ex.length?M.filter(m=>(S.exp||{})[m.id]||S.present[m.id]):M,ny=notYet();
+    const list=today.slice().sort((a,b)=>a.name.localeCompare(b.name,'ko'));
     $('#courts').className='roster';
-    $('#courts').innerHTML=`<h2>출석 체크 <span>온 사람 이름을 누르세요 · ${on.length}명 / 전체 ${M.length}명</span></h2>
+    $('#courts').innerHTML=`<h2>출석 체크 <span>온 사람 이름을 누르세요 · ${on.length}명 / ${ex.length?'오늘 올 사람 '+today.length:'전체 '+M.length}명</span></h2>
       <div class="grid">${list.map(m=>{const r=S.present[m.id];const st=r?(r.on?'on':'off'):'';
         return `<button class="mb ${st}" data-att="${esc(m.id)}" data-on="${r&&r.on?1:0}"><span>${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r&&!r.on?' · 퇴장':''}</small></button>`}).join('')||(waiting?'<p>불러오는 중…</p>':'<p>아직 회원이 없습니다. 아래 「밴드 참가자 사진 넣기」로 참가자 화면 사진만 넣으면, 이름·출생연도·급수를 읽어 회원으로 넣고 출석까지 합니다.</p>')}</div>
-      <div class="row"><button data-p="att"${M.length?'':' class="pri"'}>밴드 참가자 사진 넣기 · 게스트 추가</button></div>`;
+      <div class="row">${ny.length?`<button class="fill" id="allIn" data-staff>아직 안 온 ${ny.length}명 전부 출석</button>`:''}${undo.length?'<button id="undo2" data-staff>방금 누른 것 되돌리기</button>':''}<button data-p="att"${M.length?'':' class="pri"'}>밴드 참가자 사진 넣기 · 게스트 추가</button></div>`;
   }else{
     $('#courts').className='courts';
     // 코트 수를 줄였어도 게임이 남아 있는 코트는 끝날 때까지 보여 준다
@@ -591,6 +600,13 @@ function render(){
   $('#wait').innerHTML=av.map(id=>{const c=chip(id,'w',0,0,T);return staffMode?c.replace('</small>',` · ${mins(S.present[id].wait)}분 대기</small>`):c;}).join('')||'<p>대기 중인 사람이 없습니다.</p>';
   const rs=Object.keys(S.present).filter(k=>S.present[k].on&&S.present[k].rest&&S.mem[k]);
   $('#restBox').style.display=rs.length?'':'none';
+  // 게임이 돌아가는 동안 늦게 오는 사람: 「출석·게스트」를 열지 않고 여기서 이름을 누르거나, 한꺼번에 출석시킨다
+  const late=go?notYet().sort((a,b)=>name(a).localeCompare(name(b),'ko')):[],eb=$('#expBox');
+  const justAll=!!allInOp&&undo.length>0&&undo[undo.length-1].op===allInOp;if(!justAll)allInOp=null;
+  eb.style.display=late.length||(go&&justAll)?'':'none';
+  eb.innerHTML=!late.length&&go&&justAll?`<h2>모두 출석시켰습니다</h2><div class="row"><button id="undo2">방금 누른 것 되돌리기</button></div>`:late.length?`<h2>아직 안 온 사람 <span>${late.length}명 · 오면 이름을 누르세요</span></h2>
+    <div class="wait">${late.map(id=>`<button class="mb" data-att="${esc(id)}" data-on="0"><span>${esc(name(id))}</span><small>${esc(S.mem[id].grade)}</small></button>`).join('')}</div>
+    <div class="row"><button class="fill" id="allIn">아직 안 온 ${late.length}명 전부 출석</button>${undo.length?'<button id="undo2">방금 누른 것 되돌리기</button>':''}</div>`:'';
   $('#rest').innerHTML=rs.map(id=>chip(id,'r',0,0,T)).join('');
   if(panel)openPanel(panel,true);
 }
@@ -950,7 +966,7 @@ function pendMatch(people){
   return es;
 }
 // 목록의 사람들을 출석시킨다. 명단에 없는 사람은 새 회원으로 넣는다(성별은 사진에 없어 「남」으로 넣고, 바로 아래에서 고치게 한다)
-function pendGo(){
+function pendGo(expOnly){
   pendFresh();
   if(!attPend||held())return;
   const list=attPend.list.filter(x=>!x.off&&!x.amb);if(!list.length)return;
@@ -973,7 +989,8 @@ function pendGo(){
       e.pid=p.id;
     });
     sync();
-    list.forEach(e=>{if(!e.pid||!S.mem[e.pid])return;const r=S.present[e.pid];if(r&&r.on)nWas++;else{doIn(S,e.pid,at);nIn++;}});
+    // expOnly: 아직 다 오지 않았다 — 「오늘 올 사람」으로만 올려 두고, 온 사람은 이름을 눌러 출석시킨다
+    list.forEach(e=>{if(!e.pid||!S.mem[e.pid])return;const r=S.present[e.pid];(S.exp=S.exp||{})[e.pid]=1;if(r&&r.on)nWas++;else{if(!expOnly)doIn(S,e.pid,at);nIn++;}});
     done=true;
   });
   // 처리하지 못했으면(알림이 떴다) 목록을 그대로 둔다 — 사진을 다시 읽지 않아도 되게
@@ -991,7 +1008,7 @@ function pendGo(){
   attPend=left.length?{list:left,nPhoto:prev.nPhoto,total:prev.total,sid:S.sid||'',at:now()}:null;
   // 되돌리거나(되돌리기 단추) 끝내 반영되지 못하면 목록을 되살린다
   pendKeep=ok?{op:undo[undo.length-1].op,prev,made:made.slice(),at:now()}:null;
-  attNote=`${nIn}명 출석${nWas?` · 이미 출석 ${nWas}명`:''}${made.length?` · 새 회원 ${made.length}명을 명단에 넣었습니다`:''}${nOp?` · 운영진 ${nOp}명은 알아서 표시했습니다`:''}`;
+  attNote=`${nIn}명${expOnly?'을 오늘 올 사람으로 올렸습니다. 이 창을 닫고, 온 사람 이름을 누르세요':' 출석'}${nWas?` · 이미 출석 ${nWas}명`:''}${made.length?` · 새 회원 ${made.length}명을 명단에 넣었습니다`:''}${nOp?` · 운영진 ${nOp}명은 알아서 표시했습니다`:''}`;
   if(panel==='att')openPanel('att',true);
 }
 // 「출석시킬 사람」 목록 (출석 화면 맨 위)
@@ -1035,6 +1052,8 @@ function pendHtml(){
     ${out.length?`<p>오늘 왔다가 퇴장한 사람이라 빼 두었습니다. 다시 왔으면 이름을 눌러 넣으세요: ${esc(out.join(', '))}</p>`:''}
     ${uns.length?`<p>사람 이름인지 알 수 없어 빼 두었습니다. 사람이면 눌러서 넣으세요: ${esc(uns.join(', '))}</p>`:''}
     ${amb.length?`<p>이름이 같은 회원이 여럿이라 고르지 못했습니다. 아래에서 직접 눌러 주세요: ${esc(amb.join(', '))}</p>`:''}
+    <div class="row"><button class="fill" id="pendExp" style="flex:1 1 100%"${go.length?'':' disabled'}>아직 다 안 왔음 · ${go.length}명을 오늘 올 사람으로 올리기</button></div>
+    <p style="font-size:14px;color:var(--mut)">올려 두면 게임판에 이 사람들만 나옵니다. 온 사람 이름을 누르면 출석이고, 거의 다 왔을 때 「아직 안 온 ○명 전부 출석」을 한 번 누르면 됩니다. 지금 모두 와 있으면 아래 「○명 출석」을 누르세요.</p>
     <div class="row"><button class="pri" id="pendGo"${go.length?'':' disabled'}>${go.length}명 출석${nw?` (새 회원 ${nw}명)`:''}</button><button id="pendNo">목록 지우기</button></div>
   </div>`;
 }
@@ -1383,7 +1402,7 @@ function openPanel(p,keep){
     if(!keep&&!ocrBusy)attNote='';
     const f=($('#q')?.value||'').trim(),box=shown==='att'?$('#attBulk'):null;
     h=`<h2>출석·게스트 ${close}</h2>
-    <p>이름을 누르면 출석, 한 번 더 누르면 퇴장(오늘 귀가)입니다. 늦게 온 사람은 그때까지의 평균 게임 수부터 시작해서 혼자 몰아 치지 않게 합니다.</p>
+    <p>① 밴드 참가자 사진을 넣어 「오늘 올 사람」으로 올립니다. ② 이 창을 닫고, 온 사람 이름을 누르면 출석입니다. ③ 거의 다 왔으면 「아직 안 온 ○명 전부 출석」을 누릅니다. 늦게 온 사람은 그때까지의 평균 게임 수부터 시작해서 혼자 몰아 치지 않게 합니다.</p>
     <h3>밴드 참가자 한 번에 넣기</h3>
     <div class="row"><button class="pri" id="attPhotoBtn">참가자 사진 넣기</button><span style="flex:1 1 220px;font-size:14px;color:var(--mut)">밴드 참가자 화면을 캡처한 사진을 고르세요. 여러 장을 한꺼번에 골라도 됩니다. 이름·출생연도·급수를 읽고, 명단에 없는 사람은 새 회원으로 넣습니다(명단을 미리 넣을 필요가 없습니다). 사진은 이 기기 안에서만 읽습니다.</span></div>
     <div class="row"><span id="attMsg" style="flex:1 1 220px;font-weight:700">${esc(attNote)}</span></div>
@@ -1437,7 +1456,7 @@ function openPanel(p,keep){
     <table><thead><tr><th>시간</th><th>코트</th><th>대진</th></tr></thead><tbody>${S.hist.slice().reverse().map(g=>`<tr><td>${new Date(+g.t||0).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}</td><td>${(+g.c||0)+1}</td><td>${esc(name(g.p[0]))}·${esc(name(g.p[1]))} vs ${esc(name(g.p[2]))}·${esc(name(g.p[3]))}</td></tr>`).join('')||'<tr><td colspan="3">아직 없습니다.</td></tr>'}</tbody></table>`;
   }
   if(p==='set'){
-    const sc=sheetCfg(),mx=Math.min(2,Math.max(0,Math.round(+(S.mix??1))||0));
+    const sc=sheetCfg(),mx=+S.mix===2?2:1;
     h=`<h2>설정 ${close}</h2>
     ${window.claude?'':`<h3>구글시트 연결</h3><p>같은 주소를 쓰는 기기는 모두 같은 게임판을 함께 씁니다. 비밀번호는 시트에 걸어 두었을 때만 넣습니다(걸지 않았으면 비워 둡니다). 이 기기에만 기억됩니다.</p>
     <div class="row"><input id="su" placeholder="웹앱 주소 (https://script.google.com/...)" value="${esc(sc.url)}" style="flex:1 1 320px"><input id="sp" type="password" placeholder="비밀번호 (걸어 두었을 때만)" value="${esc(sc.pw)}"><button class="pri" id="sheetSave">연결</button></div>`}
@@ -1445,10 +1464,16 @@ function openPanel(p,keep){
     <p style="font-size:14px;color:var(--mut)">다음 게임은 기다리는 사람이 넉넉할 때만 미리 정합니다. 기다리는 사람을 미리 다 묶어 두면, 코트가 끝났을 때 방금 친 사람끼리 또 만나게 되기 때문입니다. 코트 수를 줄이면 치고 있던 게임은 끝까지 치고 그 코트만 닫힙니다.</p>
     <div class="row">출석 <input id="ms" type="number" min="4" max="40" value="${esc(S.minStart||10)}" style="width:80px">명이 모이면 첫 게임을 짤 수 있음</div>
     <div class="row">나이 환산: <input id="af" type="number" min="0" max="90" value="${esc(S.age.from)}" style="width:80px">세부터 깎기 시작해 <input id="at" type="number" min="0" max="90" value="${esc(S.age.to)}" style="width:80px">세에 <input id="am" type="number" min="0" max="4" step="0.5" value="${esc(S.age.max)}" style="width:80px">급수까지, 그 뒤로는 더 깎지 않음 (0급수로 두면 나이를 안 봄)</div>
-    <div class="row">혼복 <select id="mx">${['적게','보통','자주'].map((t,i)=>`<option value="${i}"${i===mx?' selected':''}>${t}</option>`).join('')}</select> <span style="flex:1 1 260px;font-size:14px;color:var(--mut)">남복·여복을 먼저 짜고, 혼복은 한 사람에게 몰리지 않게 돌아가며 짭니다. 남자 셋에 여자 하나 같은 게임은 다른 방법이 없을 때만 짭니다.</span></div>
+    <div class="row">여자 회원의 게임 <select id="mx">${[[1,'여복 먼저'],[2,'혼복도 자주']].map(([i,t])=>`<option value="${i}"${i===mx?' selected':''}>${t}</option>`).join('')}</select> <span style="flex:1 1 260px;font-size:14px;color:var(--mut)">「여복 먼저」는 여자 회원을 되도록 여복으로 짭니다(여자 10명쯤 온 날 여복 넷 중 셋). 대신 여자끼리 같은 사람을 더 자주 만나고, 여복을 기다리느라 조금 더 기다릴 수 있습니다. 여자가 3명 이하로 온 날은 여복을 짤 수 없어 혼복으로 돌립니다.</span></div>
     <div class="row">운영진(B조 이상)은 한 사람이 하루 <input id="sv" type="number" min="0" max="5" value="${svcCap(S)}" style="width:80px">게임쯤 D조와 한 팀으로 쳐 줌. 상대 팀도 운영진 + D조로 맞춤 (0이면 안 함)</div>
     <div class="row">운영진 화면 비밀번호 <input id="pin" autocomplete="off" value="${esc(S.pin||'0')}" style="width:120px"> (회원용 화면에서 「운영진」을 누를 때 넣는 것. 구글시트 비밀번호와는 별개)</div>
     <div class="row"><button class="pri" id="setSave">적용</button><button id="reAll">다음 게임 전부 다시 짜기</button></div>
+    <h3>규칙 (사람을 정해서)</h3>
+    <p>한 줄에 하나씩 적고 「규칙 넣기」를 누르세요. 이름은 회원 명단의 글자 그대로 적습니다. 마감해도 남고, 지우기 전까지 매번 반영합니다. 읽을 수 있는 것은 아래 세 가지 꼴입니다.</p>
+    <p style="font-size:14px;color:var(--mut)">홍길동은 김영희와 치지 않게 → 두 사람을 같은 게임에 넣지 않음 · 홍길동과 김영희는 같은 팀 안 되게 → 상대 팀으로는 만남 · 김영희는 혼복 제외 → 남녀가 섞인 게임에 넣지 않음(여복을 못 짜는 동안은 기다림)</p>
+    <textarea id="ruleIn" style="min-height:70px" placeholder="홍길동은 김영희와 치지 않게&#10;김영희는 혼복 제외">${esc($('#ruleIn')?.value||'')}</textarea>
+    <div class="row"><button class="pri" id="ruleAdd">규칙 넣기</button><span id="ruleMsg" style="flex:1 1 220px;font-weight:700">${esc(ruleNote)}</span></div>
+    ${(S.rules||[]).filter(x=>S.mem[x.a]&&(x.k==='nomix'||S.mem[x.b])).map(x=>`<div class="row"><span style="flex:1 1 200px">${esc(x.k==='nomix'?`${name(x.a)}: 혼복 제외`:`${name(x.a)} · ${name(x.b)}: ${x.k==='no'?'같은 게임에 넣지 않음':'같은 팀으로 넣지 않음'}`)}</span><button data-rdel="${esc(x.k+'|'+x.a+'|'+(x.b||''))}">지우기</button></div>`).join('')||'<p style="font-size:14px;color:var(--mut)">아직 넣은 규칙이 없습니다.</p>'}
     <h3>오늘 모임 마감</h3><p>출석, 코트, 기록을 비우고 게스트를 명단에서 뺍니다. 회원 명단은 그대로 남습니다. 모임이 끝나면 꼭 눌러 주세요.</p>
     <div class="row"><button class="danger" id="endDay">${confirmEnd?'정말 마감합니다 (한 번 더 누르기)':'오늘 모임 마감'}</button></div>`;
   }
@@ -1478,6 +1503,24 @@ function openPanel(p,keep){
   saved.forEach(([k,v])=>{if(map[k])cSet(map[k],v);});
   const fe=(fk&&map[fk])||(foc&&$('#'+foc))||null;
   if(fe){fe.focus();try{if(caret)fe.setSelectionRange(caret[0],caret[1]);else if(fe.setSelectionRange&&fe.value!=null)fe.setSelectionRange(fe.value.length,fe.value.length);}catch(x){}}
+}
+// 규칙 글 읽기: 줄마다 명단의 이름을 찾고(긴 이름부터), 남은 글에서 무슨 규칙인지 본다. 게임판 안에는 Claude 가 없어 정해진 꼴만 읽는다
+let ruleNote='',allInOp=null;
+function readRules(text){
+  const ok=[],bad=[],names=[...new Set(M.map(m=>m.name))].filter(n=>n.length>=2).sort((a,b)=>b.length-a.length);
+  String(text||'').split(/\n|[.;]/).map(l=>l.trim()).filter(Boolean).forEach(line=>{
+    let rest=line;const found=[];
+    names.forEach(n=>{const i=rest.indexOf(n);if(i>=0){found.push([i,n]);rest=rest.slice(0,i)+' '.repeat(n.length)+rest.slice(i+n.length);}});
+    found.sort((a,b)=>a[0]-b[0]);
+    const ids=[];let twin='';
+    found.forEach(([,n])=>{const c=M.filter(m=>m.name===n);if(c.length===1)ids.push(c[0].id);else twin=n;});
+    if(twin){bad.push({line,why:`「${twin}」 이름이 같은 회원이 여럿입니다`});return;}
+    const neg=/않|안\s|안$|말[고게아]|금지|제외|빼|못|피하|따로|없/.test(rest);
+    if(/혼복/.test(rest)&&neg&&ids.length>=1){ids.forEach(a=>ok.push({k:'nomix',a}));return;}
+    if(ids.length===2&&neg){ok.push({k:/같은\s*(팀|편)|한\s*(팀|편)|파트너/.test(rest)?'nopar':'no',a:ids[0],b:ids[1]});return;}
+    bad.push({line,why:`「${line.slice(0,20)}」 ${ids.length?'무슨 규칙인지 알 수 없습니다':'명단에 있는 이름을 찾지 못했습니다'}`});
+  });
+  return {ok,bad};
 }
 function closePanel(){panel=null;confirmEnd=0;delAsk=null;$('#ov').classList.remove('on');}
 
@@ -1540,6 +1583,7 @@ document.addEventListener('click',e=>{
   if(d.pend!==undefined){pendFresh();const x=attPend&&attPend.list[+d.pend];if(x&&!x.amb){pendTap(x);openPanel('att',true);}return;}
   if(b.id==='pendNo'){attPend=null;pendKeep=null;openPanel('att',true);return;}
   if(b.id==='pendGo'){pendGo();return;}
+  if(b.id==='pendExp'){pendGo(true);return;}
   if(b.id==='newDone'){attNew=[];openPanel('att',true);return;}
   // 새 회원의 성별·운영진 단추: 단추에 보이던 값의 반대로 바꾼다 (두 사람이 같이 눌러도 뒤집히지 않게)
   if(d.tg){const id=d.id,k=d.tg,v=d.v;act(()=>{const m=M.find(x=>x.id===id);if(!m)return;if(k==='gender')m.gender=v==='F'?'M':'F';else if(k==='staff'){m.staff=v!=='1';opMark(m);}});return;}
@@ -1557,7 +1601,7 @@ document.addEventListener('click',e=>{
   if(d.m){const m=d.m;act(()=>{S.mode=m;});return;}
   if(d.p){openPanel(d.p);return;}
   if(d.close!==undefined){closePanel();return;}
-  if(b.id==='undo'){
+  if(b.id==='undo'||b.id==='undo2'){
     // 되돌리기: 방금 이 기기에서 한 동작만. 그 사이 다른 기기가 판을 바꿨으면 되돌리지 않는다(남이 한 일을 지우지 않게)
     if(!undo.length||held())return;
     const u=undo.pop();
@@ -1624,6 +1668,19 @@ document.addEventListener('click',e=>{
     closePanel();
     act(()=>{if(x==='rest')setRest(S,id,true,at);else if(x==='back')setRest(S,id,false,at);else if(x==='out')setOut(S,id,at);});return;
   }
+  if(b.id==='allIn'){
+    // 화면에 보이던 '아직 안 온 사람'을 모두 출석시킨다 (그 사이 다른 기기가 출석시킨 사람은 건너뛴다). 잘못 눌렀으면 「되돌리기」
+    const ids=notYet();if(!ids.length)return;
+    if(act(()=>ids.forEach(id=>{if(S.mem[id]&&!S.present[id])doIn(S,id,at);}))){allInOp=undo[undo.length-1].op;render();flash(`${ids.length}명을 출석시켰습니다. 잘못 눌렀으면 「방금 누른 것 되돌리기」를 누르세요.`);}
+    return;}
+  if(b.id==='ruleAdd'){
+    const box=$('#ruleIn'),r=readRules(box.value);
+    const key=x=>x.k+'|'+[x.a,x.b||''].sort().join('|');
+    if(r.ok.length&&!held())act(()=>{S.rules=S.rules||[];const have=new Set(S.rules.map(key));r.ok.forEach(x=>{if(!have.has(key(x))){have.add(key(x));S.rules.push(x);}});S.queue=[];refill(S);});
+    box.value=r.bad.map(x=>x.line).join('\n');
+    ruleNote=(r.ok.length?`규칙 ${r.ok.length}개를 넣었습니다. 다음 게임부터 반영합니다.`:'')+(r.bad.length?` 알아듣지 못한 줄은 남겨 두었습니다: ${r.bad.map(x=>x.why).join(' / ')}`:'');
+    openPanel('set',true);return;}
+  if(d.rdel!==undefined){const k=d.rdel;act(()=>{S.rules=(S.rules||[]).filter(x=>x.k+'|'+x.a+'|'+(x.b||'')!==k);});ruleNote='';openPanel('set',true);return;}
   if(d.att){
     // 누른 순간에 '출석시키기'인지 '퇴장시키기'인지 정해 둔다 (두 사람이 같이 눌러도 뒤집히지 않게).
     // 단추가 화면에 '안 온 사람'으로 보였으면 출석, '온 사람'으로 보였으면 퇴장이다 (그 사이 다른 기기가 이미 출석시켰으면 아무 일도 없다)
@@ -1670,7 +1727,7 @@ document.addEventListener('click',e=>{
     if(ch('af')||ch('at')||ch('am')){const af=Math.max(0,num('af')||0);v.age={from:af,to:Math.max(af,num('at')||0),max:$('#am').value===''?AGE.max:Math.min(4,Math.max(0,num('am')||0))};}
     if(ch('pin'))v.pin=$('#pin').value.trim()||'0';
     if(ch('sv'))v.svc=$('#sv').value===''?SVC:Math.min(5,Math.max(0,Math.round(num('sv'))||0));
-    if(ch('mx'))v.mix=Math.min(2,Math.max(0,Math.round(num('mx'))||0));
+    if(ch('mx'))v.mix=num('mx')===2?2:1;
     if(ch('nc'))v.nC=Math.min(8,Math.max(1,Math.round(num('nc'))||4));
     if(ch('ql'))v.qLen=Math.min(4,Math.max(0,Math.round(num('ql'))||0));
     ctls().forEach(e=>{e.dataset.v0=cVal(e);});

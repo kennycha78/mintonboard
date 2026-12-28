@@ -53,6 +53,41 @@ function svcIdx(P,S,thr){
 // 게임을 짜기 시작했는지 (첫 게임 짜기를 눌렀거나, 이미 진행 중인 모임)
 const started=S=>!!S.go||S.courts.some(Boolean)||S.hist.length>0;
 
+// ── 여자 회원의 게임은 되도록 여복으로 ──
+// 사장님(2026-12-28): "여자들은 혼복 보다는 당연히 여복을 좋아하겠지? 비율로 따진다면 여복 8 . 혼복 2 정도로.. 혼복을 좋아하지 않아.
+//                     그렇기 때문에 여자들의 게임은 되도록이면 여복으로 짜줘."
+// 하는 일 세 가지: ① 여자가 여복이 아닌 게임에 들어가면 큰 벌점(WT.fmix) ② 맨 앞사람이 여자면 줄 뒤쪽의 여자까지 불러와 여복을 짠다
+//                ③ 지금 기다리는 여자가 넷이 안 되면 맨 앞이어도 잠깐 건너뛴다(치고 있는 여자들이 끝나면 여복이 된다). WT.hold 넘게 기다렸으면 혼복으로라도 넣는다.
+// 여자가 세 명 이하로 온 날은 여복을 짤 수 없으므로 이 규칙이 꺼지고 예전처럼 혼복으로 돌린다.
+const sx=p=>p&&p.gender==='F'?'F':'M';
+// 설정 S.mix: 2 면 「혼복도 자주」(이 규칙 끔), 그 밖(없음·0·1)은 「여복 먼저」
+const ffFirst=S=>!(S&&+S.mix===2);
+// 이 사람이 지금 같은 성별 게임을 기다릴 사람인지: 그 성별이 넷 이상 와 있고, 아직 WT.hold 만큼 기다리지 않았다
+function sameWait(S,T,id){
+  const p=S.mem[id],r=S.present[id];if(!p||!r||!ffFirst(S)||!T.gOn)return false;
+  const g=sx(p);if(g==='M'&&!WT.holdM)return false;
+  return T.gOn[g]>=4&&!(T.ref-r.wait>WT.hold);
+}
+// 여복이 아닌 게임에 넣으면 벌점을 받는 여자인지
+const ffWant=(S,T,id)=>!!S.mem[id]&&sx(S.mem[id])==='F'&&ffFirst(S)&&!!T.gOn&&T.gOn.F>=4&&!(S.present[id]&&T.ref-S.present[id].wait>WT.hold);
+
+// ── 운영진이 적어 둔 규칙 (S.rules, 설정의 「규칙」 칸) ──
+// k:'no' 두 사람(a·b)이 같은 게임에 들지 않게 · 'nopar' 같은 팀이 되지 않게 · 'nomix' 그 사람(a)은 남녀가 섞인 게임에 들지 않게
+const rulesOf=S=>Array.isArray(S.rules)?S.rules:[];
+const noMix=(S,id)=>rulesOf(S).some(r=>r.k==='nomix'&&r.a===id);
+// 이 네 사람(q: 앞 둘이 한 팀)이 규칙을 몇 개 어기는지
+function breaks(q,S){
+  const R=rulesOf(S);if(!R.length)return 0;
+  const m=q.filter(id=>sx(S.mem[id])==='M').length,mixed=m>0&&m<4;let n=0;
+  for(const r of R){
+    const ia=q.indexOf(r.a);if(ia<0)continue;
+    if(r.k==='nomix'){if(mixed)n++;continue;}
+    const ib=q.indexOf(r.b);if(ib<0)continue;
+    if(r.k==='no'||(ia<2)===(ib<2))n++;
+  }
+  return n;
+}
+
 // 기록(끝난 게임 + 진행 중 + 대기열)으로 개인별 통계 계산
 function stats(S){
   const st={},tog={},par={},last={},thr=hiThr(S);
@@ -82,7 +117,9 @@ function stats(S){
   S.courts.forEach(g=>{if(g&&g.t>ref)ref=g.t;});
   const fresh=new Set();
   S.hist.slice(-16).forEach(g=>{if(ref-g.e<FRESH)g.p.forEach(id=>{const r=S.present[id];if(r&&r.wait===g.e)fresh.add(id);});});
-  return {st,tog,par,last,thr,fresh};
+  // 성별별로 지금 와 있는 사람 수(쉬는 사람 빼고, 치는 사람 포함): 넷 이상이면 그 성별끼리 게임을 짤 수 있는 날
+  const gOn={M:0,F:0};for(const id in S.present){const r=S.present[id],p=S.mem[id];if(p&&r.on&&!r.rest)gOn[sx(p)]++;}
+  return {st,tog,par,last,thr,fresh,gOn,ref};
 }
 
 function busyIds(S){
@@ -111,14 +148,19 @@ const WT={
   par:25,                          // 같은 파트너와 또 한 팀
   b2b:16,                          // 바로 앞 게임에서 같이 친 사람과 또
   // 혼복: 그 사람이 오늘 친 혼복 수(0,1,2,3번 이상)에 따라. 남복·여복이 먼저지만, 혼복을 아주 막으면
-  // 남3·여1 게임과 겹침이 늘어난다(모의시험). 설정 S.mix: 0 적게 · 1 보통 · 2 자주
-  mix:[[8,18,30,40],[4,8,13,18],[2,4,6,8]],
+  // 남3·여1 게임과 겹침이 늘어난다(모의시험). 여자가 받는 벌점은 아래 fmix 가 따로 더해진다
+  mix:[4,8,13,18],
+  fmix:110,                        // 여복을 짤 수 있는 날, 여자가 여복이 아닌 게임(혼복·남3여1)에 들어갈 때 (한 사람당)
+  hold:15*60000,                   // 여복을 기다리게 두는 가장 긴 시간. 이보다 오래 기다린 여자는 혼복으로라도 넣는다
+  holdM:1,                         // 남자도 기다리는 남자가 넷이 안 되면 맨 앞에서 건너뛴다(여자를 혼복으로 끌고 가지 않게)
+  fpool:7,                         // 맨 앞사람과 같은 성별을 줄 뒤에서 불러와 고를 수 있게 하는 수(맨 앞사람 포함)
+  ban:1000,                        // 운영진이 적어 둔 규칙을 어기는 게임 (규칙 하나당). 다른 길이 하나라도 있으면 짜이지 않는다
   odd:170,                         // 남3·여1(여3·남1), 남남 대 여여 — 다른 길이 없을 때만
   rest:40,                         // 방금 게임이 끝난 사람을 쉬지 않고 바로 또 넣을 때 (한 사람당). 기다리던 사람이 먼저다.
                                    // 더 키우면 같이 끝난 사람끼리만 다시 묶여 겹침이 늘어난다(모의시험: 0→40 에서 5분 넘게 기다린 사람을 건너뛴 횟수 12.8→5.7, 겹침 33→34%)
   res:6                            // 다음 게임을 미리 짤 때 묶지 않고 남겨 두는 대기자 수
 };
-const mixOf=S=>WT.mix[S&&S.mix!=null?Math.max(0,Math.min(2,Math.round(+S.mix)||0)):1];
+const mixOf=S=>WT.mix;
 
 function cost(q,S,T,rank,minE,pairs,noise){
   const P=q.map(id=>S.mem[id]),z={done:0,all:0,H:0,M:0,L:0,X:0,V:0,W:0};
@@ -147,6 +189,10 @@ function cost(q,S,T,rank,minE,pairs,noise){
     if(P[0].gender!==P[1].gender){const mx=mixOf(S);s.forEach(x=>{c+=mx[Math.min(x.X||0,mx.length-1)];});}
     else c+=WT.odd;
   }else if(m===1||m===3)c+=WT.odd;
+  //    여자 회원은 여복이 먼저: 여복이 아닌 게임에 들어가는 여자마다 벌점 (여복을 짤 수 없는 날·오래 기다린 사람은 빼고)
+  if(m>0&&m<4)q.forEach(id=>{if(ffWant(S,T,id))c+=WT.fmix;});
+  //    운영진이 적어 둔 규칙(누구와 누구는 같이 안 치게, 누구는 혼복 제외)
+  c+=breaks(q,S)*WT.ban;
   // 5) 같은 사람과 겹치지 않게: 오늘 만난 횟수가 많을수록, 같은 파트너일수록, 바로 앞 게임에서 만났을수록
   const fixed=new Set(pairs.map(([a,b])=>pk(a,b)));
   for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){
@@ -196,7 +242,9 @@ function available(S,T,ex){
 // 게임 하나 짜기. 기다린 순서 맨 앞사람은 반드시 넣고(아무도 계속 밀리지 않게), 나머지 셋은 그 뒤 아홉 명 중에서
 // 급수·성별·겹침이 가장 잘 맞는 사람으로 고른다. 돌려주는 값은 [팀1, 팀1, 팀2, 팀2], 맨 앞사람이 0번 자리
 function makeGame(S,opt={}){
-  const T=stats(S),av=available(S,T,opt.ex);
+  const T=stats(S);let av=available(S,T,opt.ex);
+  // 「혼복 제외」로 적어 둔 사람: 지금 기다리는 같은 성별이 넷이 안 되면 이번 게임에서는 뺀다 (혼복으로는 넣지 않는다)
+  if(rulesOf(S).length){const n0={M:0,F:0};av.forEach(id=>n0[sx(S.mem[id])]++);av=av.filter(id=>!(noMix(S,id)&&n0[sx(S.mem[id])]<4));}
   if(av.length<4)return null;
   const pairs=activePairs(S,T);
   let pool=av.slice(0,10);
@@ -208,7 +256,20 @@ function makeGame(S,opt={}){
   const minE=eff(S,T,av[0]);
   // 시합모드: 지정 파트너가 아직 코트에 있는 사람은 맨 앞이어도 파트너를 기다린다
   const mate=id=>{const p=pairs.find(x=>x.includes(id));return p?(p[0]===id?p[1]:p[0]):null;};
-  const head=pool.find(id=>{const b=mate(id);return !b||av.includes(b);})||pool[0];
+  const free=id=>{const b=mate(id);return !b||av.includes(b);};
+  // 같은 성별 게임을 기다릴 사람: 지금 기다리는 같은 성별이 넷이 안 되면(나머지는 치는 중) 맨 앞이어도 건너뛴다
+  const nAv={M:0,F:0};av.forEach(id=>nAv[sx(S.mem[id])]++);
+  const held=id=>nAv[sx(S.mem[id])]<4&&sameWait(S,T,id);
+  let head=pool.find(id=>free(id)&&!held(id));
+  if(head==null){
+    // 기다리는 사람이 모두 그런 사람뿐: 다음 게임을 미리 짜는 것이면 짜지 않고 둔다(코트가 끝나면 사람이 늘어 여복·남복이 된다).
+    // 빈 코트를 채워야 할 때는 코트를 비워 두지 않고 지금 사람으로 짠다
+    if(opt.soft&&pool.some(held))return null;
+    head=pool.find(free)||pool[0];
+  }
+  // 맨 앞사람과 같은 성별이 앞 열 명 안에 적으면 줄 뒤쪽에서 불러와 고를 수 있게 한다
+  if(ffFirst(S)||noMix(S,head)){const g=sx(S.mem[head]);let k=pool.filter(id=>sx(S.mem[id])===g).length;
+    for(const id of av){if(k>=WT.fpool)break;if(!pool.includes(id)&&sx(S.mem[id])===g){pool.push(id);k++;}}}
   const rest=pool.filter(id=>id!==head),n=rest.length;
   let best=null,bc=Infinity;
   for(let b=0;b<n;b++)for(let c=b+1;c<n;c++)for(let d=c+1;d<n;d++){
@@ -217,6 +278,16 @@ function makeGame(S,opt={}){
       const k=cost(q,S,T,rank,minE,pairs,opt.noise||0);
       if(k<bc){bc=k;best=q;}
     }
+  }
+  // 미리 짜는 다음 게임에는, 여복(남복)을 기다릴 사람을 혼복·남3여1 로 묶어 두지 않는다
+  if(opt.soft&&best){const g0=sx(S.mem[best[0]]);if(best.some(id=>sx(S.mem[id])!==g0)&&best.some(held))return null;}
+  // 규칙을 어기는 게임밖에 못 골랐으면(맨 앞사람이 규칙에 걸린 사람): 그 사람을 빼고 한 번 더 짠다.
+  // 그래도 못 짜면 미리 짜는 다음 게임은 비워 두고, 빈 코트를 채울 때만 어쩔 수 없이 그대로 낸다(운영진이 이름을 눌러 바꿀 수 있다)
+  if(best&&breaks(best,S)){
+    const R=rulesOf(S),hit=best.find(id=>R.some(r=>(r.a===id||r.b===id)&&breaks(best.filter(x=>x!==id).concat('?'),S)<breaks(best,S)));
+    const again=hit&&(opt.dep||0)<3?makeGame(S,Object.assign({},opt,{ex:new Set([...(opt.ex||[]),hit]),dep:(opt.dep||0)+1})):null;
+    if(again)return again;
+    if(opt.soft)return null;
   }
   return best;
 }
@@ -278,7 +349,7 @@ function refill(S){
   if(S.hold&&!S.courts.some(Boolean))S.hold={};
   if(!started(S)||heldCourts(S).length)return;
   const goal=qGoal(S);
-  while(S.queue.length<goal){const g=makeGame(S);if(!g)break;S.queue.push(g);}
+  while(S.queue.length<goal){const g=makeGame(S,{soft:true});if(!g)break;S.queue.push(g);}
 }
 
 function fillCourt(S,i,now){
@@ -342,7 +413,8 @@ function pickSub(S,ci,seat){
   const rank={};av.forEach((id,i)=>rank[id]=i);
   const minE=eff(S,T,av[0]),pairs=activePairs(S,T);
   let best=null,bc=Infinity;
-  av.slice(0,10).forEach(id=>{const q=g.p.slice();q[seat]=id;const c=cost(q,S,T,rank,minE,pairs,0);if(c<bc){bc=c;best=id;}});
+  // 규칙을 어기게 되는 사람은 대신 넣지 않는다 (넣을 사람이 없으면 그 게임을 푼다)
+  av.slice(0,10).forEach(id=>{const q=g.p.slice();q[seat]=id;if(breaks(q,S))return;const c=cost(q,S,T,rank,minE,pairs,0);if(c<bc){bc=c;best=id;}});
   return best;
 }
 // 치던 사람을 코트에서 뺀다. 바꿔 넣을 사람이 없으면 그 게임을 풀고(기록에 남기지 않음) 나머지 셋을 대기로 돌린 뒤,
@@ -360,8 +432,9 @@ function subOut(S,id,now){
 }
 
 // 다음 게임 하나를 다시 짜기 (noise 를 주면 조금 다른 조합이 나온다)
+// noise 가 있으면 운영진이 「다시 짜기」를 누른 것이라 반드시 한 게임을 내놓고, 없으면(사람이 빠져서 다시 짜는 것) 미리 짜는 규칙대로 한다
 function replaceQueue(S,gi,noise){
-  S.queue.splice(gi,1);const g=makeGame(S,{noise});if(g)S.queue.splice(gi,0,g);refill(S);
+  S.queue.splice(gi,1);const g=makeGame(S,noise?{noise}:{soft:true});if(g)S.queue.splice(gi,0,g);refill(S);
 }
 function dropFromQueue(S,id){const gi=S.queue.findIndex(q=>q.includes(id));if(gi>=0)replaceQueue(S,gi,0);}
 // 자리를 비웠다 돌아온 사람은 그동안 못 친 게임을 한꺼번에 몰아 치지 않게, 지금 평균에 맞춰 준다
@@ -418,4 +491,4 @@ function checkIn(S,id,now){
   S.present[id]={on:true,rest:false,off:Math.floor(avg),wait:now};
 }
 
-if(typeof module!=='undefined')module.exports={GV,AGE,YEAR,SVC,WT,mixOf,pickSub,subOut,replaceQueue,dropFromQueue,catchUp,doIn,setOut,setRest,qkey,findSeat,swapSeats,svcCap,svcIdx,isBeg,cost,gv,gv0,ded,ageOf,isHigh,hiThr,pk,started,stats,makeGame,makeBatch,qGoal,refill,fillCourt,fillMany,startGames,endCourt,relHold,checkIn,busyIds,eff,adjOf,available,heldCourts};
+if(typeof module!=='undefined')module.exports={GV,AGE,YEAR,SVC,WT,mixOf,rulesOf,noMix,breaks,sx,ffFirst,ffWant,sameWait,pickSub,subOut,replaceQueue,dropFromQueue,catchUp,doIn,setOut,setRest,qkey,findSeat,swapSeats,svcCap,svcIdx,isBeg,cost,gv,gv0,ded,ageOf,isHigh,hiThr,pk,started,stats,makeGame,makeBatch,qGoal,refill,fillCourt,fillMany,startGames,endCourt,relHold,checkIn,busyIds,eff,adjOf,available,heldCourts};
