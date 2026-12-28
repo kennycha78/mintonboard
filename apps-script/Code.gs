@@ -1,10 +1,11 @@
 // 민턴보드 데이터를 구글시트에 저장·공유하는 Apps Script 웹앱
-// 아래 비밀번호를 운영진끼리 정한 값으로 바꾼 뒤 배포하세요.
-const PASSWORD = '여기에_비밀번호';
+// 비밀번호: 비워 두면('') 비밀번호 없이 씁니다 — 게임판 주소를 아는 사람은 누구나 판을 보고 고칠 수 있습니다.
+// 비밀번호를 걸려면 따옴표 안에 운영진끼리 정한 값을 넣고 다시 배포하세요(기기마다 「설정」에 한 번 넣어야 연결됩니다).
+const PASSWORD = '';
 
 function doPost(e) {
   const q = JSON.parse(e.postData.contents || '{}');
-  if (q.pw !== PASSWORD) return out({ ok: false, err: 'pw' });
+  if (PASSWORD && q.pw !== PASSWORD) return out({ ok: false, err: 'pw' });
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
