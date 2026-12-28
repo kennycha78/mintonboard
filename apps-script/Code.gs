@@ -21,10 +21,14 @@ function doPost(e) {
     }
     if (q.op === 'put') {
       if (q.ver !== ver) { const r = read(); r.ok = false; r.err = 'conflict'; return out(r); }
-      const mj = JSON.stringify(q.m || []);
+      const mj = JSON.stringify(q.m || []), sj = JSON.stringify(q.s || null);
+      // 셀 하나에는 5만 자까지만 들어간다. 넘치면 저장하지 않고 알려 준다 (게임판이 「오늘 모임 마감」을 안내한다)
+      if (mj.length > 49000 || sj.length > 49000) return out({ ok: false, err: 'big' });
       const changed = sh.getRange('A2').getValue() !== mj;
-      sh.getRange('A1:A3').setValues([[ver + 1], [mj], [JSON.stringify(q.s || null)]]);
+      sh.getRange('A1:A3').setValues([[ver + 1], [mj], [sj]]);
       if (changed) writeMembers(q.m || []);
+      // 잠금을 풀기 전에 시트에 확실히 적는다 (두 기기가 거의 동시에 저장해도 한쪽이 사라지지 않게)
+      SpreadsheetApp.flush();
       return out({ ok: true, ver: ver + 1 });
     }
     return out({ ok: false, err: 'op' });
@@ -50,8 +54,10 @@ function writeMembers(m) {
   const ss = SpreadsheetApp.getActive();
   const sh = ss.getSheetByName('회원명단(보기용)') || ss.insertSheet('회원명단(보기용)');
   sh.clearContents();
+  // = + - @ 로 시작하는 글자는 수식으로 읽히지 않게 앞에 ' 를 붙인다
+  const txt = v => { const t = String(v == null ? '' : v); return /^[=+\-@]/.test(t) ? "'" + t : t; };
   const rows = [['이름', '급수', '세부 실력', '성별', '운영진', '게스트']].concat(
-    m.map(p => [p.name, p.grade, p.lv || '', p.gender === 'F' ? '여' : '남', p.staff ? 'O' : '', p.guest ? 'O' : '']));
+    m.map(p => [txt(p.name), txt(p.grade), txt(p.lv), p.gender === 'F' ? '여' : '남', p.staff ? 'O' : '', p.guest ? 'O' : '']));
   sh.getRange(1, 1, rows.length, 6).setValues(rows);
 }
 
