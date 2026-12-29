@@ -87,6 +87,15 @@ main{display:grid;gap:18px;padding:18px 20px;max-width:1600px;margin:auto}
 .mb.skip{opacity:.45;text-decoration:line-through}
 .pend{border:2px solid var(--hd);border-radius:12px;padding:12px;display:grid;gap:10px}
 .pend p{margin:0}
+.plist{display:grid;gap:6px 14px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+.prow{display:flex;gap:6px;align-items:stretch}
+.prow .mb{flex:1 1 auto;min-width:0}
+.prow .mb.f{background:#ffb8d9;color:#16201c}
+.prow .sx{min-width:3em;font-weight:800;padding-left:8px;padding-right:8px}
+.prow .sx.f{background:#ffb8d9;color:#16201c;border-color:#e58cb8}
+.prow .pf{padding-left:10px;padding-right:10px;font-size:15px}
+.prow.ed{grid-column:1/-1;flex-wrap:wrap;align-items:center;padding:8px;border:2px dashed var(--hd);border-radius:10px}
+.prow.ed #pnm{width:7em}.prow.ed #pby{width:5em}
 .nrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .nrow input[data-ed=name]{width:6.5em}.nrow input[data-ed=by]{width:4.8em}
 .nrow button{min-width:3.2em}
@@ -649,14 +658,17 @@ function opFix(name,by){
   };
   if(/^[가-힣]{2,5}$/.test(n)){
     r=whole(n);
-    for(let i=0;i<n.length&&!r&&n.length>=3;i++)r=whole(n.slice(0,i)+n.slice(i+1));
+    // 더 붙은 글자는 맨 끝의 한 글자만 뗀다(○○○용, ○○○님). 가운데 글자를 떼면 다른 사람의 이름이 운영진 이름이 된다
+    if(!r&&n.length>=3)r=whole(n.slice(0,-1));
     if(!r&&yy&&n.length<=4)find:for(let i=0;i<n.length;i++)for(const c of jamo1(n[i])){const v=n.slice(0,i)+c+n.slice(i+1);if(OPS.by.has(opH(v+'|'+yy))){r={n:v,by:parseBy(yy)||by};break find;}}
     if(r&&r.n!==n)r.was=n;
   }
   if(opFixC.size>5000)opFixC.clear();opFixC.set(key,r);return r;
 }
 // 이 회원이 (이름 그대로) 운영진 목록에 있는가
-const isOpM=m=>{const f=opFix(m.name,m.by);return !!f&&!f.was;};
+//  (출생연도가 적혀 있으면 운영진 목록의 것과 같아야 한다 — 이름만 같은 다른 회원을 운영진으로 만들지 않는다)
+const opName=n=>{const f=opFix(n,0);return f&&!f.was?f:null;};
+const isOpM=m=>{const f=opName(m.name);return !!f&&(!m.by||!f.by||+m.by===f.by);};
 // 운영진 가운데 여자 (성별은 사진에 없으므로 운영진만이라도 박아 둔다 — 2026-12-28 사장님이 알려 줌)
 const opF=n=>OPS.f.has(opH(n+'|F'));
 // 운영진 목록에 있는 회원은 운영진으로 표시한다(여자 운영진은 성별도). 누가 손으로 꺼 둔 사람(nos)은 건드리지 않는다
@@ -665,6 +677,17 @@ const opAuto=m=>{if(!m.staff&&!m.nos&&!m.guest&&isOpM(m)){m.staff=true;if(opF(m.
 const opMark=m=>{if(!m.staff&&isOpM(m))m.nos=1;else delete m.nos;};
 // 회원을 그 이름으로 부르는가: 지금 이름이거나, 이름을 고치기 전의 이름(사진에는 계속 옛 글자로 나온다)
 const called=(x,n)=>x.name===n||(Array.isArray(x.aka)&&x.aka.includes(n));
+// 그 이름으로 부르는 회원들: 지금 이름이 그 이름인 회원이 있으면 그 회원들만, 없을 때만 옛 이름이 그 이름인 회원들
+const whoIs=(pool,n)=>{const a=pool.filter(x=>x.name===n);return a.length?a:pool.filter(x=>Array.isArray(x.aka)&&x.aka.includes(n));};
+// 회원 이름 고치기. 옛 이름을 적어 둔다: 밴드 사진에는 계속 옛 글자로 나오므로, 다음에 읽을 때 같은 사람으로 맞추려는 것이다
+//  (옛 이름이 운영진 이름이면 적지 않는다 — 그 이름의 진짜 운영진이 따로 있다)
+function setName(m,v){
+  if(!v||m.name===v)return;
+  const aka=(Array.isArray(m.aka)?m.aka:[]).filter(x=>x!==v&&x!==m.name);
+  if(/^[가-힣]{2,5}$/.test(m.name)&&!M.some(x=>x!==m&&x.name===m.name)&&!opName(m.name))aka.push(m.name);
+  if(aka.length)m.aka=aka.slice(-3);else delete m.aka;
+  m.name=v;opAuto(m);
+}
 
 /* ---------- 명단 일괄 입력 (텍스트·엑셀 공용) ---------- */
 // 급수 뒤 숫자(B1, B2)는 세부 실력: 1 과 2 만 쓴다(1 이 같은 조에서 더 잘 치는 쪽). 그 밖의 숫자는 2 로 본다
@@ -730,7 +753,7 @@ function upsert(rows){
 // 「참석: 가, 나」는 머리를 떼고 읽고, 「불참」「미정」「대기」「취소」로 적힌 사람은 넣지 않는다(누구였는지는 알려 준다)
 // R: 맞춰 볼 명단. 샘플(가짜 회원)을 보는 중에는 빈 명단으로 읽는다 — 진짜 이름이 가짜 회원과 맞아 사라지지 않게
 function readAttend(text,R=M){
-  const seen=new Set(),got=new Set(),hit=[],miss=[],amb=[],diff=[],junk=[],missBy={},plain={};
+  const seen=new Set(),got=new Set(),hit=[],miss=[],amb=[],diff=[],junk=[],missBy={},missG={},plain={},lost=[];
   const inList=n=>R.some(x=>called(x,n));
   // 사람 이름이 아닌 것이 뻔한 낱말(장소·회비·준비물…)은 새 회원으로 넣자고 먼저 켜 두지 않는다
   const NOTNAME=/^(참가|참석|불참|미정|대기|취소|운영진|오전|오후|삭제|제외|댓글|멤버|리더|공동|공지|일정|밴드|민턴|배드|장소|시간|일시|날짜|회비|참가비|준비|모임|정기|정모|번개|운동|코트|체육관|인원|마감|신청|문의|안내|필참|감사|확인|좋아요|수고|화이팅|파이팅|오늘|내일|이번|다음)/;
@@ -739,14 +762,14 @@ function readAttend(text,R=M){
   const take=(nm,by)=>{
     const k=nm+'|'+(by||'');
     if(seen.has(k))return;seen.add(k);
-    const c=R.filter(x=>called(x,nm));
+    const c=whoIs(R,nm);
     if(!c.length){if(!miss.includes(nm)){miss.push(nm);missBy[nm]=by||0;}return;}
     const free=c.filter(x=>!got.has(x.id)),p=c.length===1?free[0]:free.find(x=>by&&x.by===by);
     if(p){got.add(p.id);hit.push([p.id,by]);if(by&&p.by&&p.by!==by&&!diff.includes(nm))diff.push(nm);}
     else if(c.length>1&&free.length&&!amb.includes(nm))amb.push(nm);
   };
   // 이름 뒤 숫자는 출생연도로 읽는다. 시각·인원 같은 수(19시, 30분, 10명, 19:30, 12/28)는 출생연도가 아니다
-  const NAME=/^([가-힣]{2,5})\s*\(?\s*(?:(\d{4}|\d{2})(?![\d\-:]|\/\d|\s*(?:시|분|명|개|번|살|세|일|월|회|대|게임|점|만|천|원|차|인|주|kg|cm)))?/;
+  const NAME=/^([가-힣]{2,5})\s*\(?\s*(?:(\d{4}|\d{2})(?![\d\-:]|\/\d|\s*(?:시|분|명|개|번|살|세|일|월|회|대|게임|점|만|천|원|차|인|주|kg|cm)(?![가-힣]{1,3}(?:[\s\d]|$))))?/;   // 단위 글자 뒤에 이름 같은 글자가 이어지면(77 차카타) 단위가 아니라 다음 사람의 성이다
   // 붙여넣은 글로는 15~85세의 출생연도만 받는다 (그 밖은 다른 숫자를 잘못 읽은 것일 가능성이 크다)
   const year=v=>{const y=parseBy(v);return y>=YEAR-85&&y<=YEAR-15?y:0;};
   // 줄 머리: 「참석:」「참가자 (12명)」「불참 3」. 머리만 있는 줄은 그 아래 줄들에, 이름이 같이 적힌 줄은 그 줄에만 적용한다
@@ -757,6 +780,11 @@ function readAttend(text,R=M){
   const skip=[],noGo=nm=>{if(inList(nm)&&!skip.includes(nm))skip.push(nm);};
   const namesIn=x=>x.split(/[\s,，、;]+/).map(first).filter(Boolean);
   const junkAll=[];let off=false;   // off: 「불참」 머리 아래의 줄들을 읽는 중
+  // 이름처럼 생긴 낱말(홍길동 · 홍길동님 · 홍길동77 · 홍길동/노원), 출생연도만 적힌 낱말(77 · 1977년생), 급수만 적힌 낱말(B · C조 · B1)
+  const NW=/^[가-힣]{2,4}(님|씨)?(\(?(\d{4}|\d{2})\)?(년생|년)?)?([\/(].*)?$/,YR=/^\(?(\d{4}|\d{2})\)?(년생|년)?$/,GRD=/^([A-Da-d])[12]?(조|급)?$/;
+  // 머리말 낱말로 시작해도 세 글자 이름일 수 있다(공지나 · 정기현). 조사로 끝나거나(장소는) 뻔한 낱말이면 이름이 아니다
+  const WORD3=/^(참가자|참석자|불참자|대기자|신청자|운영진|준비물|참가비|체육관|민턴장|화이팅|파이팅|좋아요|이번주|다음주|정기전|안내문|공지글|마감일|수고해|운동화|운동복|회비는|준비운)$/;
+  const notName=nm=>NOTNAME.test(nm)&&!(nm.length===3&&!/[은는이가을를도에의로만요봐해함죠]$/.test(nm)&&!WORD3.test(nm));
   String(text||'').split(/\n+/).forEach(line=>{
     // 날짜가 적힌 줄(12/28 정기모임, 12월 28일 참석)은 제목이다
     if(/\d{1,2}\s*\/\s*\d{1,2}|\d{1,2}\s*월\s*\d{1,2}\s*일/.test(line)){junkAll.push(line.trim());return;}
@@ -776,6 +804,15 @@ function readAttend(text,R=M){
       if(ch){c=c.slice(ch[0].length).trim();if(NO.test(ch[1])){namesIn(c).forEach(noGo);return;}if(!c)return;}
       const w=c.split(/\s+/);let any=false,list=[];
       const neg=w.some(x=>NOWORD.test(x)&&!inList(first(x)));
+      // 이름·출생연도·급수만 적힌 글인가. 그런 글에 이름이 여럿이면(홍길동 김영희 박철수) 명단에 없는 이름도 읽는다:
+      //  낱말마다 명단에 있거나, 출생연도가 붙었거나, 세 글자 이름일 때만 (「늦지 마세요」 같은 말을 사람으로 읽지 않게)
+      const isNm=x=>NW.test(x)&&!YR.test(x)&&!GRD.test(x),nIdx=w.map((x,i)=>isNm(x)?i:-1).filter(i=>i>=0);
+      const clean=!neg&&isNm(w[0])&&w.every(x=>NW.test(x)||YR.test(x)||GRD.test(x));
+      const hasYr=i=>/\d/.test(w[i])||(!!w[i+1]&&YR.test(w[i+1]));
+      //  말끝(요·다·죠·까)으로 끝나는 낱말이 끼면 이름 줄이 아니다(「모두들 조심히 오세요」)
+      const multi=clean&&nIdx.length>=2&&nIdx.every(i=>{const n=first(w[i]);return inList(n)||hasYr(i)||(n.length===3&&!notName(n)&&!/[요다죠까]$/.test(n));});
+      //  켜서 올리는 것은 그 줄에 명단의 이름이나 출생연도가 하나라도 있거나, 이름이 셋 이상일 때만. 아니면 꺼진 채 올린다
+      const anch=nIdx.some(i=>inList(first(w[i]))||hasYr(i));
       for(let i=0;i<w.length;i++){
         // 「이영수 대신 최민수」: 앞사람은 오지 않는다
         if(/^대신/.test(w[i])&&list.length){list.forEach(x=>noGo(x[0]));list=[];continue;}
@@ -783,20 +820,33 @@ function readAttend(text,R=M){
         if(!m)continue;
         const nm=trim(m[1]);
         // 줄의 첫 낱말은 이름으로 본다(명단에 없으면 알려 준다). 둘째 낱말부터는 명단에 있는 이름일 때만 읽는다 — 지역·직책 같은 글을 이름으로 읽지 않게
-        if(i>0&&!inList(nm))continue;
+        if(i>0&&!inList(nm)&&!multi){
+          // 읽지 않고 넘어가는 낱말이 이름처럼 생겼으면 알려 준다 (말없이 사라지지 않게)
+          if(!neg&&isNm(w[i])&&!notName(nm)&&!lost.includes(nm))lost.push(nm);
+          continue;}
         any=true;
         if(m[2]&&!/\d/.test(w[i]))i++;      // 출생연도를 띄어 쓴 것(홍길동 77)은 다음 낱말까지 읽었다
-        list.push([nm,year(m[2])]);
+        list.push([nm,year(m[2]),i]);
       }
+      // 이름·출생연도·급수만 적힌 글: 이름 뒤(다음 이름 앞)에 따로 적힌 출생연도·급수를 그 사람 것으로 읽는다 (「거너더 B 85」 · 「거너더 85 B 러머버 90 A」)
+      if(clean)list.forEach((x,k)=>{
+        const end=k+1<list.length?nIdx.find(j=>j>x[2]):w.length;
+        for(let j=x[2]+1;j<(end===undefined?w.length:end);j++){
+          const y=YR.exec(w[j]),g=GRD.exec(w[j]);
+          if(g)missG[x[0]]=g[1].toUpperCase();else if(y&&!x[1])x[1]=year(y[1]);
+        }
+      });
       if(neg)list.forEach(x=>noGo(x[0]));else list.forEach(x=>take(x[0],x[1]));
       // 「홍길동」「홍길동 77」「홍길동/노원」처럼 이름만 적힌 것인가 (「장소 ○○체육관」「회비 5000원」은 아니다)
-      if(!neg&&list.length===1&&(w.length===1||(w.length===2&&/^\(?(\d{4}|\d{2})\)?(년생|년)?$/.test(w[1])))
-        &&/^[가-힣]{2,4}(님|씨)?(\s*\(?\d{2,4}\)?(년생|년)?)?([\/(].*)?$/.test(w[0])&&!NOTNAME.test(list[0][0]))plain[list[0][0]]=true;
+      //  「사아자 85 B」처럼 출생연도·급수를 같이 적은 것도 이름만 적힌 것이다. 출생연도가 붙었으면 사람이다
+      if(clean&&list.length===1&&nIdx.length===1){
+        const nm=list[0][0];if(list[0][1]||!notName(nm))plain[nm]=true;
+      }else if(multi&&(anch||nIdx.length>=3))list.forEach(x=>{plain[x[0]]=true;});
       if(!any)junkAll.push(c);
     });
   });
   junkAll.slice(0,5).forEach(x=>junk.push(x.slice(0,12)));
-  return {hit,miss,amb,diff,junk,junkAll,skip,missBy,plain};
+  return {hit,miss,amb,diff,junk,junkAll,skip,missBy,missG,plain,lost:lost.filter(n=>!miss.includes(n)&&!inList(n))};
 }
 function setBulkNote(t){bulkNote=t;const e=$('#bulkMsg');if(e)e.textContent=t;}
 function loadXlsx(){return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc);});}
@@ -874,12 +924,13 @@ function photoDone(people,texts,nPhoto,bad){
   let total=0;texts.forEach(t=>{const m=/참가자 ?(\d{1,3})(?!\d)/.exec(t);if(m)total=Math.max(total,+m[1]);});
   const failed=bad?`읽지 못한 파일 ${bad}개.`:'';
   // 참가자 화면 모양이 아닌 사진(이름만 죽 적힌 사진 같은 것)은 사람 줄을 거의 못 찾는다: 명단에 있는 이름이라도 글자에서 찾아 입력칸에 넣는다
-  if(people.length<2&&!sample&&M.length&&photoNames(texts,nPhoto,bad,people.length>0))return;
-  if(!people.length){
+  const sure=people.filter(p=>!p.weak);
+  if(sure.length<2&&!sample&&M.length&&photoNames(texts,nPhoto,bad,sure.length>0))return;
+  if(!sure.length){
     if(staffMode&&!panel)openPanel('att',true);
     setAttNote('사진에서 참가자를 찾지 못했습니다. 밴드 참가자 화면을 캡처한 사진인지 확인해 주세요. '+failed);return;
   }
-  const add=pendMatch(people.map(p=>({n:p.n,by:parseBy(p.yy),g:p.g})));
+  const add=pendMatch(people.map(p=>({n:p.n,by:parseBy(p.yy),g:p.g,unsure:!!p.weak,off:!!p.weak})));
   pendAdd(add,nPhoto,total);
   attNote=failed;
   // 읽는 동안 다른 화면을 열었거나 회원용 화면으로 바꿨으면 끼어들지 않는다. 읽은 사람은 출석 화면을 열면 나온다
@@ -889,48 +940,64 @@ function photoDone(people,texts,nPhoto,bad){
 function pendAdd(add,nPhoto,total){
   pendFresh();
   const list=attPend?attPend.list:[];
-  const same=(o,e)=>e.amb?!!o.amb&&o.n===e.n:e.isNew?!!o.isNew&&o.n===e.n&&(!o.by||!e.by||o.by===e.by):!o.amb&&!o.isNew&&o.id===e.id;
+  // 손으로 이름을 고친 줄: 같은 사진 글자(raw)를 또 읽은 것이면 같은 사람이다
+  const again=(o,e)=>!!o.hand&&!e.hand&&o.raw===e.raw&&(!o.by0||!e.by0||o.by0===e.by0);
+  const same=(o,e)=>again(o,e)||(e.amb?!!o.amb&&o.n===e.n:e.isNew?!!o.isNew&&o.n===e.n&&(!o.by||!e.by||o.by===e.by):!o.amb&&!o.isNew&&o.id===e.id);
   add.forEach(e=>{
     const o=list.find(x=>same(x,e));if(!o){list.push(e);return;}
+    if(again(o,e))return;     // 손으로 고친 값을 사진 글자로 덮지 않는다
     // 같은 사람을 또 읽었다: 비어 있던 출생연도·급수는 채운다
     if(!o.by&&e.by)o.by=e.by;if(!o.g&&e.g)o.g=e.g;
+    // 사람인지 몰라 꺼 두었던 줄을 다른 사진이 제대로 읽었다: 사람이다
+    if(o.unsure&&!e.unsure){o.unsure=false;if(!o.out)o.off=false;}
   });
   // sid: 이 목록이 어느 모임의 것인가. '*' 샘플을 보던 중 · '>' 지난 모임을 마감하기 전(마감하면 새 모임의 것이 된다)
   attPend={list,nPhoto:(attPend?attPend.nPhoto:0)+nPhoto,total:Math.max(attPend?attPend.total:0,total),sid:attPend?attPend.sid:sample?'*':oldSession()?'>':(S.sid||''),at:now()};
 }
 // 목록은 '지금 이 모임'의 것이어야 한다: 모임을 마감했거나(다른 기기가 했어도) 오래 묵었으면 버린다.
 // 샘플을 보던 중에 만든 목록은 진짜 판으로 바뀌면 진짜 명단과 다시 맞춘다. 되돌리거나 반영되지 못한 「○명 출석」은 목록을 되살린다
-let pendKeep=null;
+let pendKeep=null,pendEd=-1;   // pendEd: 목록에서 지금 고치고 있는 줄(없으면 -1)
+const one1=(a,b)=>a.length===b.length&&[...a].filter((ch,i)=>ch!==b[i]).length===1;
 // 「○명 출석」을 되돌렸거나 끝내 반영하지 못했을 때: 그 목록을 되살린다 (사진을 다시 읽지 않아도 되게)
 function pendBack(){
-  const k=pendKeep,cur=attPend;pendKeep=null;if(!k)return;
+  const k=pendKeep,cur=attPend;pendKeep=null;if(!k)return;pendEd=-1;
   attPend=k.prev;attPend.at=now();attNew=attNew.filter(id=>!k.made.includes(id));attNote='';
   if(cur)pendAdd(cur.list,0,0);
 }
 function pendFresh(){
   if(pendKeep){if(pendKeep.op.drop)pendBack();else if(now()-pendKeep.at>600000)pendKeep=null;}
   if(!attPend)return;
-  if(now()-attPend.at>STALE){attPend=null;return;}
+  if(now()-attPend.at>STALE){attPend=null;pendEd=-1;return;}
   if(attPend.sid==='>'){if(!sample&&!oldSession())attPend.sid=S.sid||'';return;}
-  if(attPend.sid!=='*'&&attPend.sid!==(S.sid||'')){attPend=null;return;}
+  if(attPend.sid!=='*'&&attPend.sid!==(S.sid||'')){attPend=null;pendEd=-1;return;}
   if(attPend.sid==='*'&&!sample){
     attPend.sid=S.sid||'';
-    attPend.list=pendMatch(attPend.list.map(e=>({n:e.raw,by:e.by,g:e.g,off:e.off&&!e.out,unsure:e.unsure,paste:e.paste})));
+    attPend.list=pendMatch(attPend.list.map(e=>({n:e.hand?e.n:e.raw,raw:e.raw,by:e.hand?e.by:e.by0||e.by,g:e.g,off:e.off&&!e.out,unsure:e.unsure,paste:e.paste,sx:e.sx,hand:e.hand,gset:e.gset})));pendEd=-1;
   }
 }
 // 읽은 사람을 명단과 맞춘다. 이름이 같으면 그 회원(이름이 같은 회원이 여럿이면 출생연도로 가린다),
 // 한 글자만 다르게 읽힌 이름은 출생연도까지 같을 때만 그 회원으로 본다. 명단에 없으면 새 회원으로 넣을 사람이다
 // 사람마다: n 이름, by 출생연도, g 급수, raw 읽힌 글자 그대로, nid 새 회원이 될 때 쓸 id, op 운영진 목록에 있음,
 //   id 맞춘 회원(새 회원이면 nid) · isNew 새 회원 · amb 못 고름 · twin 이름만 같은 다른 사람 · was 다르게 읽힌 글자 · ydiff 명단의 출생연도 · out 오늘 퇴장한 사람
-function pendMatch(people){
-  const used=new Set(),pool=sample?[]:M,one=(a,b)=>a.length===b.length&&[...a].filter((ch,i)=>ch!==b[i]).length===1;
-  const es=people.map(p=>({n:p.n,by:p.by||0,g:GV[p.g]?p.g:'',raw:p.n,nid:uid(),off:!!p.off,unsure:!!p.unsure,paste:!!p.paste}));
-  // 0) 운영진 목록: 잘못 읽힌 이름(글자가 더 붙음 · 자모 하나 다름)을 바로잡고 운영진으로 적어 둔다.
-  //    그 운영진이 바르게 읽힌 줄이 따로 있으면, 비슷한 이름은 다른 사람이다
-  const fx=es.map(e=>opFix(e.n,e.by)),took=new Set();
-  const asOp=(e,f)=>{took.add(f.n);e.op=true;if(f.was)e.was=f.was;e.n=f.n;if(f.by)e.by=f.by;};
-  fx.forEach((f,i)=>{if(f&&!f.was)asOp(es[i],f);});
-  fx.forEach((f,i)=>{if(f&&f.was&&!took.has(f.n))asOp(es[i],f);});
+//   fixd 프로그램이 이름·출생연도를 바로잡은 줄(「다른 사람」으로 바꿀 수 있다) · by0 사진에 읽힌 출생연도 · sx 목록에서 고른 성별 · hand 손으로 고친 줄 · ren 회원 이름 고치기
+// o.skip: 이미 다른 줄과 맞춘 회원들(그 회원으로는 맞추지 않는다) · o.hand: 사람이 손으로 적은 이름(프로그램이 바로잡지 않는다)
+function pendMatch(people,o){
+  o=o||{};
+  const used=new Set(o.skip||[]),pool=sample?[]:M,one=one1;
+  let es=people.map(p=>({n:p.n,by:p.by||0,by0:p.by||0,g:GV[p.g]?p.g:'',raw:p.raw||p.n,nid:uid(),off:!!p.off,unsure:!!p.unsure,paste:!!p.paste,sx:p.sx==='F'||p.sx==='M'?p.sx:'',hand:!!p.hand,gset:!!p.gset}));
+  // 0) 운영진 목록으로 잘못 읽힌 이름(끝에 글자가 더 붙음 · 자모 하나 다름)을 바로잡는다.
+  //    명단에 그 글자 그대로의 회원이 있으면 그 회원이 먼저다(바로잡지 않는다).
+  //    그 운영진이 바르게 읽힌 줄이 따로 있으면: 끝에 글자만 더 붙은 줄은 같은 사람을 두 번 읽은 것(겹쳐 찍은 사진)이라 한 줄로 합치고, 그 밖의 비슷한 이름은 다른 사람이다
+  const fx=es.map(e=>opFix(e.n,e.by)),exact=new Set(es.filter((e,i)=>fx[i]&&!fx[i].was).map(e=>e.n)),drop=new Set(),fixedTo=new Set();
+  if(!o.hand)fx.forEach((f,i)=>{
+    const e=es[i];
+    if(!f||!f.was||whoIs(pool,e.n).length)return;
+    if(exact.has(f.n)||fixedTo.has(f.n)){
+      if(e.n.length===f.n.length+1&&e.n.startsWith(f.n)&&e.by&&f.by&&e.by===f.by)drop.add(e);   // 출생연도까지 같을 때만 (못 읽었으면 다른 사람으로 남긴다)
+      return;}
+    fixedTo.add(f.n);e.was=e.n;e.n=f.n;if(f.by)e.by=f.by;e.fixd=true;
+  });
+  es=es.filter(e=>!drop.has(e));
   const cnt={};es.forEach(e=>{cnt[e.n]=(cnt[e.n]||0)+1;});
   const hit=(e,m)=>{
     used.add(m.id);e.id=m.id;e.n=m.name;if(e.g&&m.grade!==e.g)e.diff=m.grade;
@@ -938,38 +1005,53 @@ function pendMatch(people){
     //   (마감 안 된 지난 모임의 퇴장은 오늘 일이 아니다)
     const r=S.present[m.id];if(r&&!r.on&&!oldSession()){e.out=true;e.off=true;}
   };
-  // 1) 이름과 출생연도가 모두 같은 회원부터
-  es.forEach(e=>{if(!e.by)return;const m=pool.find(x=>called(x,e.n)&&!used.has(x.id)&&x.by===e.by);if(m)hit(e,m);});
+  // 1) 이름과 출생연도가 모두 같은 회원부터 (지금 이름이 그 이름인 회원이 먼저, 옛 이름은 그다음 — whoIs)
+  es.forEach(e=>{if(!e.by)return;const m=whoIs(pool,e.n).find(x=>!used.has(x.id)&&+x.by===e.by);if(m)hit(e,m);});
   // 2) 이름이 같은 회원
   es.forEach(e=>{
     if(e.id)return;
-    const c=pool.filter(x=>called(x,e.n)&&!used.has(x.id));
+    const all=whoIs(pool,e.n),c=all.filter(x=>!used.has(x.id));
     // 그 이름의 회원은 이미 다른 줄과 맞췄다: 이름이 같은 다른 사람이다
-    if(!c.length){if(pool.some(x=>called(x,e.n)))e.twin=true;return;}
+    if(!c.length){if(all.length)e.twin=true;return;}
     // 출생연도를 서로 견줄 수 없는 회원(어느 한쪽에 출생연도가 없음)
-    const free=c.filter(x=>!(e.by&&x.by));
+    const free=c.filter(x=>!(e.by&&x.by)),f0=opName(e.n);
     if(free.length===1)hit(e,free[0]);
     else if(free.length>1)e.amb=true;
     // 그 이름의 회원이 한 명뿐이고 출생연도만 다르다: 사진의 숫자를 잘못 읽은 것으로 보고 그 회원으로 맞춘다(목록에서 알려 준다).
-    else if(c.length===1&&cnt[e.n]===1&&pool.filter(x=>called(x,e.n)).length===1){e.ydiff=c[0].by;hit(e,c[0]);}
+    //   다만 사진의 출생연도가 운영진 목록의 그 운영진과 똑같으면, 명단의 회원은 이름만 같은 다른 사람이다
+    else if(c.length===1&&cnt[e.n]===1&&all.length===1&&!(f0&&f0.by&&f0.by===e.by)){e.ydiff=c[0].by;e.fixd=true;hit(e,c[0]);}
     else e.twin=true;    // 같은 이름이 사진에 둘이거나 명단에 둘: 출생연도가 다르면 다른 사람이다
   });
   // 3) 한 글자만 다르게 읽힌 이름: 출생연도까지 같은 회원이 한 명일 때만 그 회원으로 본다.
-  //    손으로 쓴 글(붙여넣기)과 두 글자 이름은 이렇게 맞추지 않는다 — 다른 사람일 수 있다
+  //    손으로 쓴 글(붙여넣기·고치기)과 두 글자 이름은 이렇게 맞추지 않는다 — 다른 사람일 수 있다
   es.forEach(e=>{
-    if(e.id||e.amb||e.twin||e.paste||!e.by||e.n.length<3)return;
-    const near=pool.filter(x=>!used.has(x.id)&&x.by===e.by&&one(x.name,e.n));
-    if(near.length===1){if(!e.was)e.was=e.n;hit(e,near[0]);}
+    if(e.id||e.amb||e.twin||e.paste||o.hand||!e.by||e.n.length<3)return;
+    const near=pool.filter(x=>!used.has(x.id)&&+x.by===e.by&&one(x.name,e.n));
+    if(near.length===1){if(!e.was)e.was=e.n;e.fixd=true;hit(e,near[0]);}
   });
   // 4) 나머지는 새 회원으로 넣을 사람
   es.forEach(e=>{if(!e.id&&!e.amb){e.id=e.nid;e.isNew=true;}});
+  // 5) 운영진 표시: 한 이름에 한 사람만.
+  //    명단에 그 운영진이 있으면(출생연도가 운영진 목록과 같은 회원 → 이미 운영진인 회원 → 출생연도가 안 적힌 하나뿐인 회원) 그 회원과 맞춘 줄만.
+  //    없으면 새 회원으로 들어올 줄 가운데 출생연도가 같은 줄, 그것도 없으면(숫자를 못 읽었거나 한 자리 틀림) 하나뿐인 줄
+  const byName={};es.forEach(e=>{if(!e.amb&&opName(e.n))(byName[e.n]=byName[e.n]||[]).push(e);});
+  Object.keys(byName).forEach(n=>{
+    const f=opName(n),all=pool.filter(x=>x.name===n&&!x.guest),fits=y=>!!opFix(n,+y||0),L=byName[n];
+    const own=all.find(x=>f.by&&+x.by===f.by)||all.find(x=>x.staff&&fits(x.by))||(all.length===1&&!all[0].by?all[0]:null);
+    let e=null;
+    if(own)e=L.find(x=>x.id===own.id)||null;
+    else{const nw=L.filter(x=>x.isNew&&fits(x.by));e=nw.find(x=>f.by&&x.by===f.by)||(nw.length===1?nw[0]:null);}
+    if(!e)return;
+    e.op=true;
+    if(e.isNew&&f.by&&e.by!==f.by){if(e.by)e.fixd=true;e.by=f.by;}
+  });
   return es;
 }
 // 목록의 사람들을 출석시킨다. 명단에 없는 사람은 새 회원으로 넣는다(성별은 사진에 없어 「남」으로 넣고, 바로 아래에서 고치게 한다)
 function pendGo(expOnly){
   pendFresh();
   if(!attPend||held())return;
-  const list=attPend.list.filter(x=>!x.off&&!x.amb);if(!list.length)return;
+  const whole=attPend.list,list=whole.filter(x=>!x.off&&!x.amb);if(!list.length)return;
   const at=now(),made=[];let nIn=0,nWas=0,nOp=0,done=false;
   leaveSample();
   const ok=act(()=>{
@@ -980,12 +1062,34 @@ function pendGo(expOnly){
       if(!p){
         // 새 회원이거나, 맞춰 둔 회원이 그 사이 명단에서 사라졌다(다른 기기가 삭제 · 마감 때 빠진 게스트).
         // 그 사이 다른 기기가 같은 사람을 넣었으면 그 회원을 쓴다 (두 번 생기지 않게)
-        p=M.find(x=>called(x,e.n)&&!x.guest&&(!e.by||!x.by||x.by===e.by));
-        if(!p){p={id:e.nid,name:e.n,grade:e.g||'C',gender:e.op&&opF(e.n)?'F':'M',staff:false};if(e.by)p.by=e.by;M.push(p);made.push(p.id);}
+        p=whoIs(M.filter(x=>!x.guest),e.n).find(x=>!e.by||!x.by||+x.by===e.by);
+        // 다른 기기가 같은 사진을 한 글자 다르게 읽어 먼저 넣었다: 출생연도가 같고 한 글자만 다른 회원이 한 명이면 그 회원이다
+        //  (이 목록의 다른 줄이 쓰는 회원, 「다른 사람」으로 바꿔 둔 줄, 손으로 적은 이름은 그렇게 합치지 않는다)
+        if(!p&&!e.paste&&!e.hand&&!e.alt&&e.by&&e.n.length>=3){
+          // (눌러서 빼 둔 줄의 회원도 '쓰는 회원'이다 — 빼 둔 사람이 이 길로 출석되지 않게)
+          const busy=id=>made.includes(id)||whole.some(x=>x!==e&&(x.id===id||x.pid===id));
+          const near=M.filter(x=>!x.guest&&+x.by===e.by&&one1(x.name,e.n)&&!busy(x.id));
+          if(near.length===1)p=near[0];
+        }
+        // 손으로 이름을 고친 줄: 다른 기기가 사진의 틀린 글자 그대로 먼저 넣었으면 그 회원의 이름을 고친다 (같은 사람이 두 명이 되지 않게)
+        if(!p&&e.hand&&!e.paste&&e.raw!==e.n){
+          const c=M.filter(x=>!x.guest&&x.name===e.raw&&(!e.by0||!x.by||+x.by===e.by0)&&!made.includes(x.id)&&!whole.some(q=>q!==e&&(q.id===x.id||q.pid===x.id)));
+          if(c.length===1){p=c[0];setName(p,e.n);}
+        }
+        if(!p){p={id:e.nid,name:e.n,grade:e.g||'C',gender:'M',staff:false};if(e.by)p.by=e.by;M.push(p);made.push(p.id);}
       }
       if(e.by&&!p.by)p.by=e.by;
-      // 운영진 목록에 있는 사람은 알아서 운영진으로 (누가 손으로 꺼 둔 사람은 그대로 둔다)
-      if(e.op&&!p.staff&&!p.nos&&!p.guest){p.staff=true;if(opF(p.name))p.gender='F';nOp++;}
+      // 목록에서 손으로 고친 것: 회원 이름(명단에 있던 회원의 이름을 고침) · 급수 · 출생연도
+      if(e.ren)setName(p,e.ren);
+      if(e.gset&&GV[e.g]&&p.grade!==e.g){p.grade=e.g;p.lv='';}
+      if(e.byset&&e.by)p.by=e.by;
+      // 손으로 이름을 고친 줄: 사진에 읽힌 글자를 옛 이름으로 적어 둔다 (다음 사진이 또 그렇게 읽어도 같은 사람으로 맞추게)
+      if(e.hand&&!e.ren&&!e.paste&&e.raw!==p.name&&/^[가-힣]{2,5}$/.test(e.raw)&&!opName(e.raw)&&!M.some(x=>x!==p&&called(x,e.raw))){
+        const aka=(Array.isArray(p.aka)?p.aka:[]).filter(x=>x!==e.raw);aka.push(e.raw);p.aka=aka.slice(-3);}
+      // 운영진 목록에 있는 사람은 알아서 운영진으로, 여자 운영진은 여자로 (누가 손으로 운영진을 꺼 둔 사람은 그대로 둔다)
+      if(e.op&&!p.nos&&!p.guest){if(!p.staff){p.staff=true;nOp++;}if(opF(p.name))p.gender='F';}
+      // 목록에서 고른 성별이 가장 나중이다
+      if(e.sx)p.gender=e.sx;
       e.pid=p.id;
     });
     sync();
@@ -1004,7 +1108,7 @@ function pendGo(expOnly){
     return parts.filter(s=>s.trim()&&!isGone(s)).map(s=>s.trim()).join(', ')||null;
   }).filter(l=>l!==null).join('\n');
   if(box)box.value=attDraft;
-  const prev=attPend,left=attPend.list.filter(x=>x.amb);
+  const prev=attPend,left=attPend.list.filter(x=>x.amb);pendEd=-1;
   attPend=left.length?{list:left,nPhoto:prev.nPhoto,total:prev.total,sid:S.sid||'',at:now()}:null;
   // 되돌리거나(되돌리기 단추) 끝내 반영되지 못하면 목록을 되살린다
   pendKeep=ok?{op:undo[undo.length-1].op,prev,made:made.slice(),at:now()}:null;
@@ -1012,14 +1116,44 @@ function pendGo(expOnly){
   if(panel==='att')openPanel('att',true);
 }
 // 「출석시킬 사람」 목록 (출석 화면 맨 위)
-// 이름 단추를 눌렀을 때: 넣기 ↔ 빼기. 비슷한 이름·출생연도만 다른 회원으로 맞춰 둔 사람은 그 사이에 「새 회원(다른 사람)」이 한 번 더 있다
-function pendTap(x){
-  if(!x||x.amb)return;
-  const soft=(x.was||x.ydiff)&&!x.op;
-  if(soft&&!x.isNew&&!x.off&&!x.alt){x.keep={id:x.id,n:x.n,diff:x.diff};x.id=x.nid;x.n=x.raw;x.isNew=true;x.alt=true;delete x.diff;}
-  else if(x.alt&&!x.off)x.off=true;
-  else if(x.alt){Object.assign(x,x.keep);x.isNew=false;x.alt=false;x.off=false;delete x.keep;}
-  else x.off=!x.off;
+// 이름 단추를 눌렀을 때: 넣기 ↔ 빼기 (화면의 안내 그대로 — 한 번 누르면 빠진다)
+function pendTap(x){if(!x||x.amb)return;x.off=!x.off;}
+// 「다른 사람」: 프로그램이 바로잡은 줄(비슷한 이름 · 출생연도만 다른 회원 · 운영진 이름)을 사진 글자 그대로의 새 회원으로 바꾼다. 한 번 더 누르면 되돌린다
+function pendAlt(x){
+  if(!x||x.amb||!(x.fixd||x.alt))return;
+  if(!x.alt){x.keep={id:x.id,n:x.n,by:x.by,op:x.op,diff:x.diff,isNew:x.isNew,off:x.off};x.id=x.nid;x.n=x.typed?x.typed.n:x.raw;x.by=x.typed?x.typed.by:x.by0||0;x.isNew=true;x.alt=true;x.op=false;x.off=false;delete x.diff;}
+  else{const k=x.keep;Object.assign(x,k);if(k.diff===undefined)delete x.diff;x.alt=false;delete x.keep;}
+}
+// 목록의 한 줄을 손으로 고친다: 이름(사진이 틀리게 읽었을 때) · 급수 · 출생연도. 고친 이름으로 명단과 다시 맞춘다
+function pendFix(i,nm,g,byv){
+  pendFresh();
+  const L=attPend&&attPend.list,x=L&&L[i];if(!x)return;
+  const v=cleanName(nm)||x.n,bt=String(byv??'').trim(),by=bt?(parseBy(bt)||x.by):0;
+  // 급수: 칸에는 명단의 급수(명단과 다를 때)나 읽힌 급수가 보인다. 보이던 값과 다른 것을 골랐을 때만 고친 것이다
+  const g0=x.diff||x.g;
+  if(GV[g]&&g!==g0){x.g=g;x.gset=true;delete x.diff;}
+  attPend.at=now();
+  if(v===x.n&&by===x.by)return;
+  const m=!x.isNew&&!x.alt&&!x.amb&&!sample?M.find(q=>q.id===x.id):null;
+  const skip=L.filter(e=>e!==x&&!e.isNew&&!e.amb&&e.id).map(e=>e.id);
+  const r=pendMatch([{n:v,raw:x.raw,by,g:x.g,paste:x.paste,sx:x.sx,gset:x.gset}],{skip,hand:true})[0];if(!r)return;
+  // 프로그램이 명단의 회원으로 맞춰 둔 줄(또는 이미 그 회원의 이름을 고치고 있는 줄)을 명단에 없는 이름으로 고쳤다:
+  //  그 회원의 이름을 고치는 것이다 (지난번에 틀리게 읽힌 채 들어간 회원). 다시 열어 출생연도만 고쳐도 그 회원 줄 그대로다.
+  //  손으로 적어 맞춘 줄(hand)을 또 다른 이름으로 고친 것은 이름 고치기가 아니라 다시 맞추기다
+  if(m&&!x.fixd&&(x.ren||!x.hand)&&r.isNew&&!r.twin){
+    if(v!==m.name){x.n=v;x.ren=v;}else{x.n=m.name;delete x.ren;}
+    x.hand=true;if(by&&by!==x.by){x.by=by;x.byset=true;}return;}
+  r.hand=true;r.nid=x.nid;if(r.isNew)r.id=r.nid;r.by0=x.by0;r.off=!!r.out;r.typed={n:v,by};if(by&&by!==x.by)r.byset=true;
+  L[i]=r;
+  if(r.amb)flash(`「${r.n}」 이름이 같은 회원이 여럿입니다. 출생연도를 같이 적어 주세요.`);
+  else if(r.twin||(r.isNew&&L.some(e=>e!==r&&!e.off&&e.n===r.n&&(!e.by||!r.by||e.by===r.by))))flash(`「${r.n}」 이름이 목록이나 명단에 또 있습니다. 같은 사람이면 한 줄은 눌러서 빼세요.`);
+}
+// 고치던 줄의 칸에 적힌 것을 목록에 반영하고 칸을 닫는다
+function pendFixApply(){
+  const i=pendEd,a=$('#pnm'),g=$('#pgr'),y=$('#pby');pendEd=-1;
+  if(i<0||!attPend||!a)return;
+  [a,g,y].forEach(e=>{if(e)e.dataset.v0=cVal(e);});
+  pendFix(i,a.value,g?g.value:'',y?y.value:'');
 }
 function pendHtml(){
   pendFresh();
@@ -1032,23 +1166,38 @@ function pendHtml(){
   // 지금 와 있는 사람과 합쳐 몇 명인가 (샘플의 가짜 출석, 마감 안 된 지난 모임의 출석은 세지 않는다)
   const cur=sample||oldSession()?[]:Object.keys(S.present).filter(k=>S.present[k].on);
   const have=new Set(go.map(x=>(live(x)||x).id).concat(cur)).size;
-  const one=(a,b)=>a.length===b.length&&[...a].filter((ch,i)=>ch!==b[i]).length===1;
+  const one=one1;
   const fix=L.filter(x=>x.was&&!x.alt).map(x=>`${x.n}(사진 글자: ${x.was})`),amb=L.filter(x=>x.amb).map(x=>x.n),tw=L.filter(x=>x.twin&&!x.off).map(x=>x.n+(yy(x)?' '+yy(x):'')),df=L.filter(x=>x.diff&&!x.off).map(x=>`${x.n}(명단 ${x.diff} · 밴드 ${x.g})`);
   const yd=L.filter(x=>x.ydiff&&!x.alt&&!x.off).map(x=>`${x.n}(명단 ${String(x.ydiff).slice(2)} · 사진 ${yy(x)})`),out=L.filter(x=>x.out&&x.off).map(x=>x.n),uns=L.filter(x=>x.unsure&&x.off).map(x=>x.n);
-  const soft=L.some(x=>(x.was||x.ydiff)&&!x.op&&!x.alt&&!x.off&&!x.isNew);
+  const soft=L.some(x=>x.fixd&&!x.alt&&!x.off);
+  const opy=L.filter(x=>x.op&&x.fixd&&!x.was&&!x.ydiff&&!x.alt&&!x.off).map(x=>`${x.n}(사진 ${String(x.by0).slice(2)} → ${yy(x)})`);
+  // 성별: 목록에서 고른 값 → 명단의 값 → 여자 운영진 → 「남」(사진에는 성별이 없다)
+  const sexOf=x=>{if(x.sx)return x.sx;if(x.op&&opF(x.n))return 'F';const m=live(x)||(!x.isNew&&!sample?M.find(q=>q.id===x.id):null);return m?(m.gender==='F'?'F':'M'):x.op&&opF(x.n)?'F':'M';};
+  const mg=x=>{const m=live(x)||(!x.isNew&&!sample?M.find(q=>q.id===x.id):null);return x.diff||x.g||(m&&m.grade)||'C';};
+  if(pendEd>=L.length)pendEd=-1;
+  const row=(x,i)=>{
+    const f=sexOf(x)==='F',dead=x.off||x.amb;
+    let h=`<div class="prow"><button class="mb${isNew(x)?' new':''}${dead?' skip':''}${f&&!dead?' f':''}" data-pend="${i}"><span>${esc(x.n)}</span><small>${esc([yy(x),x.g||(isNew(x)?'급수?':''),x.op?'운영진':'',tag(x)].filter(Boolean).join(' · '))}</small></button>`
+      +(x.amb?'':`<button class="sx${f?' f':''}" data-psx="${i}" data-v="${f?'F':'M'}" aria-label="성별 바꾸기">${f?'여':'남'}</button>`)
+      +(x.fixd||x.alt?`<button class="pf" data-palt="${i}">${x.alt?'되돌리기':'다른 사람'}</button>`:'')
+      +`<button class="pf" data-pfx="${i}">${pendEd===i?'닫기':'고치기'}</button></div>`;
+    if(pendEd===i)h+=`<div class="prow ed"><b>고치기${x.raw!==x.n?` (사진 글자: ${esc(x.raw)})`:''}</b><input id="pnm" value="${esc(x.n)}" aria-label="이름" enterkeyhint="done" autocomplete="off"><select id="pgr" aria-label="급수">${GR.map(g=>`<option${g===mg(x)?' selected':''}>${g}</option>`).join('')}</select><input id="pby" inputmode="numeric" value="${esc(x.by||'')}" placeholder="출생연도" aria-label="출생연도" autocomplete="off"><button class="pri" id="pfxOk">확인</button></div>`;
+    return h;};
   // 이름이 한 글자만 다르고 출생연도가 같은 두 사람: 같은 사람을 다르게 읽은 것일 수 있다
   const pair=[];go.forEach((a,i)=>go.slice(i+1).forEach(b=>{if(a.by&&a.by===b.by&&a.n.length>=3&&one(a.n,b.n)&&(isNew(a)||isNew(b)))pair.push(a.n+' / '+b.n);}));
-  const tag=x=>x.amb?'직접 누르세요':x.out&&x.off?'퇴장함':x.unsure&&x.off?'눌러서 넣기':x.alt?'새 회원(다른 사람)':isNew(x)?'새 회원':'';
+  const tag=x=>x.amb?'직접 누르세요':x.out&&x.off?'퇴장함':x.unsure&&x.off?'눌러서 넣기':x.alt?'새 회원(다른 사람)':isNew(x)?'새 회원':x.ren?'이름 고침':'';
   return `<div class="pend">
-    <p><b>출석시킬 사람 ${go.length}명</b>${attPend.nPhoto?` — 사진 ${attPend.nPhoto}장에서 읽었습니다.${nw?` 이 가운데 <b>${nw}명은 명단에 없어 새 회원으로 넣습니다.</b>`:''}`:` — 글에 적힌 이름 가운데 명단에 없는 사람입니다.${nw?' <b>새 회원으로 넣습니다.</b>':''}`} 빼려면 이름을 누르세요.</p>
+    <p><b>출석시킬 사람 ${go.length}명</b>${attPend.nPhoto?` — 사진 ${attPend.nPhoto}장에서 읽었습니다.${nw?` 이 가운데 <b>${nw}명은 명단에 없어 새 회원으로 넣습니다.</b>`:''}`:` — 글에 적힌 이름 가운데 명단에 없는 사람입니다.${nw?' <b>새 회원으로 넣습니다.</b>':''}`} </p>
+    <p><b>여자 회원은 「남」을 눌러 「여」로 바꾸세요</b>(한 번 바꾸면 다음 모임에도 기억합니다). <b>이름이 틀리게 읽혔으면 「고치기」</b>, 안 올 사람은 이름을 눌러 뺍니다.</p>
     ${attPend.total>have?`<p><b>밴드 참가자는 ${attPend.total}명인데, 지금 ${have}명입니다.</b> 빠진 화면을 캡처해 「참가자 사진 넣기」로 더 넣으세요.</p>`:''}
-    <div class="grid">${L.map((x,i)=>`<button class="mb${isNew(x)?' new':''}${x.off||x.amb?' skip':''}" data-pend="${i}"><span>${esc(x.n)}</span><small>${esc([yy(x),x.g||(isNew(x)?'급수?':''),x.op?'운영진':'',tag(x)].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>
+    <div class="plist">${L.map(row).join('')}</div>
+    ${opy.length?`<p>운영진의 출생연도를 바로잡았습니다: ${esc(opy.join(', '))}</p>`:''}
     ${fix.length?`<p>비슷하게 읽힌 이름을 바로잡은 사람: ${esc(fix.join(', '))}</p>`:''}
     ${yd.length?`<p>출생연도가 명단과 다르게 읽혔습니다(명단은 그대로 둡니다): ${esc(yd.join(', '))}</p>`:''}
-    ${soft?`<p>위에서 바로잡은 사람이 명단의 그 회원이 아니라 다른 사람이면, 이름을 한 번 눌러 「새 회원(다른 사람)」으로 바꾸세요.</p>`:''}
+    ${soft?`<p>위에서 바로잡은 사람이 명단의 그 회원이 아니라 다른 사람이면, 그 줄의 「다른 사람」을 누르세요.</p>`:''}
     ${pair.length?`<p><b>이름이 한 글자만 다르고 출생연도가 같습니다.</b> 같은 사람을 두 번 읽은 것이면 한쪽을 눌러 빼세요: ${esc(pair.join(', '))}</p>`:''}
     ${tw.length?`<p>명단에 이름이 같고 출생연도가 다른 회원이 있어, 다른 사람으로 넣습니다: ${esc(tw.join(', '))}</p>`:''}
-    ${df.length?`<p>급수가 명단과 다릅니다(명단은 그대로 둡니다. 바꾸려면 「회원 명단」에서): ${esc(df.join(', '))}</p>`:''}
+    ${df.length?`<p>급수가 명단과 다릅니다(명단은 그대로 둡니다. 바꾸려면 그 줄의 「고치기」에서 급수를 고르세요): ${esc(df.join(', '))}</p>`:''}
     ${out.length?`<p>오늘 왔다가 퇴장한 사람이라 빼 두었습니다. 다시 왔으면 이름을 눌러 넣으세요: ${esc(out.join(', '))}</p>`:''}
     ${uns.length?`<p>사람 이름인지 알 수 없어 빼 두었습니다. 사람이면 눌러서 넣으세요: ${esc(uns.join(', '))}</p>`:''}
     ${amb.length?`<p>이름이 같은 회원이 여럿이라 고르지 못했습니다. 아래에서 직접 눌러 주세요: ${esc(amb.join(', '))}</p>`:''}
@@ -1141,7 +1290,8 @@ function photoRows1(ws,W){
     if(ri===0&&!b&&!nm.yy&&(/[^가-힣]$/.test(a.flat)||P_SOFT.test(a.flat)))return;
     // weak: 맨 윗줄인데 출생연도도 소개 줄도 없다 — 위로 가려진 사람의 소개 글(「노원」)일 수 있다. 명단에 있는 이름일 때만 사람으로 본다
     // (정말 사람이면, 겹쳐 찍은 앞 사진에 온전한 줄로 한 번 더 나온다)
-    if(ri===0&&!b&&!nm.yy&&!(!sample&&M.some(m=>called(m,nm.n))))return;
+    //  명단에 없는 이름이면 버리지 않고 '사람인지 모름'으로 넘긴다(목록에 꺼진 채 올라가, 사람이면 눌러서 넣는다).
+    //  (「참가자 ○」 머리는 화면을 내려도 늘 위에 붙어 있어, 목록의 맨 처음인지 알려 주지 못한다)
     out.push({y:a.cy,x0:a.x0,n:nm.n,yy:nm.yy,rest:nm.rest,conf:a.conf,dy:b?b.cy:null,soft:P_SOFT.test((b?b.flat:'')+nm.rest),weak:ri===0&&!b&&!nm.yy});
   });
   out.small=small;return out;
@@ -1289,7 +1439,8 @@ function photoPeople(photos){
   });
   out.sort((a,b)=>ppl.indexOf(a)-ppl.indexOf(b));
   // 맨 윗줄에서만, 출생연도도 소개도 없이 읽힌 이름은 명단에 있는 이름일 때만 사람으로 본다
-  return out.filter(p=>!p.weak||(!sample&&M.some(m=>called(m,p.n)))).map(p=>({n:p.n,yy:p.yy,g:Object.keys(p.gs).sort((a,b)=>p.gs[b]-p.gs[a])[0]||''}));
+  // weak(맨 윗줄에 이름만 있음)인데 명단에도 없는 이름: 버리지 않고 '사람인지 모름'으로 넘긴다(목록에 꺼진 채 올라가, 사람이면 눌러서 넣는다)
+  return out.map(p=>{const o={n:p.n,yy:p.yy,g:Object.keys(p.gs).sort((a,b)=>p.gs[b]-p.gs[a])[0]||''};if(p.weak&&!(!sample&&M.some(m=>called(m,p.n))))o.weak=true;return o;});
 }
 // 읽은 글자에서 참가자 찾기 (texts: 읽은 결과 여러 벌).
 // 명단에 있는 이름은 줄 어디에 있든 찾는다(띄어 읽은 것도). 출생연도는 두 번 이상 똑같이 읽혔을 때만 쓴다(숫자를 잘못 읽어 나이가 틀어지지 않게).
@@ -1497,7 +1648,7 @@ function openPanel(p,keep){
   const fk=same&&inPn?cKey(a):'',foc=keep?a?.id:'';
   let caret=null;if(fk)try{if(a.selectionStart!=null)caret=[a.selectionStart,a.selectionEnd];}catch(x){}
   // 출석 화면에서 「출석시킬 사람」·「새 회원」 칸이 생기거나 사라지면 그 아래 단추들이 밀린다: 그때를 적어 둔다
-  if(p==='att'){const sig=(attPend?'P':'')+(attNew.some(id=>M.some(m=>m.id===id))?'N':'');if(same&&sig!==attSig)pnShiftAt=now();attSig=sig;}
+  if(p==='att'){const sig=(attPend?'P'+attPend.list.length+(pendEd>=0?'e':''):'')+(attNew.some(id=>M.some(m=>m.id===id))?'N':'');if(same&&sig!==attSig)pnShiftAt=now();attSig=sig;}
   $('#pn').innerHTML=h;$('#ov').classList.add('on');shown=p;panelStale=false;
   const map={};ctls().forEach(e=>{e.dataset.v0=cVal(e);const k=cKey(e);if(k)map[k]=e;});
   saved.forEach(([k,v])=>{if(map[k])cSet(map[k],v);});
@@ -1522,7 +1673,18 @@ function readRules(text){
   });
   return {ok,bad};
 }
-function closePanel(){panel=null;confirmEnd=0;delAsk=null;$('#ov').classList.remove('on');}
+// 닫을 때: 고치던 칸(이름·출생연도)에 손이 남아 있으면 먼저 저장하고, 창 안을 비운다.
+//  (아이폰은 창 바깥을 눌러 닫아도 숨은 칸에 손이 남아, 한참 뒤 다른 단추를 누를 때 그 글자가 저장됐다)
+function closePanel(){
+  const a=document.activeElement;
+  if(a&&a.closest&&a.closest('#pn')){
+    if(staffMode&&a.dataset&&a.dataset.ed&&a.dataset.v0!==undefined&&cVal(a)!==a.dataset.v0)try{a.dispatchEvent(new Event('change',{bubbles:true}));}catch(x){}
+    try{a.blur();}catch(x){}
+  }
+  if(panel==='att'&&pendEd>=0)pendFixApply();
+  panel=null;confirmEnd=0;delAsk=null;$('#ov').classList.remove('on');
+  const pn=$('#pn');if(pn&&shown!=='att')pn.innerHTML='';
+}
 
 /* ---------- 이벤트 ---------- */
 // 손가락이 화면에 닿아 있는 동안은 다른 기기 때문에 화면을 다시 그리지 않는다 (renderSoon)
@@ -1566,22 +1728,29 @@ document.addEventListener('click',e=>{
     if(held())return;
     // 읽지 못한 글도 몇 줄이면 같이 남긴다 (말없이 지워지지 않게)
     // 샘플(가짜 회원)을 보는 중이면 빈 명단으로 읽는다: 적은 이름은 모두 새 회원이 될 사람이다
-    const box=$('#attBulk'),r=readAttend(box.value,sample?[]:M),left=r.miss.concat(r.amb,r.junkAll.length<=5?r.junkAll:[]);
+    const box=$('#attBulk'),r=readAttend(box.value,sample?[]:M),left=r.miss.concat(r.amb,r.lost,r.junkAll.length<=5?r.junkAll:[]);
     // 넣지 못한 이름은 입력칸에 남겨 둔다 (고쳐서 다시 누를 수 있게)
     box.value=left.join(', ');attDraft=box.value;
     const nb=r.hit.filter(([id,by])=>by&&!S.mem[id]?.by).length,was=r.hit.filter(([id])=>S.present[id]&&S.present[id].on).length;
     act(()=>r.hit.forEach(([id,by])=>{const p=M.find(x=>x.id===id);if(!p)return;if(by&&!p.by)p.by=by;if(!(S.present[id]&&S.present[id].on))doIn(S,id,at);}));
-    setAttNote(`${r.hit.length-was}명 출석${was?` · 이미 출석 ${was}명`:''}${nb?` · 출생연도 ${nb}명 채움`:''}${r.miss.length?' · 명단에 없음: '+r.miss.join(', '):''}${r.amb.length?' · 이름이 같은 회원이 있어 못 넣음(아래에서 직접 누르세요): '+r.amb.join(', '):''}${r.diff.length?' · 출생연도가 명단과 달라 확인 필요: '+r.diff.join(', '):''}${r.skip.length?' · 불참·미정으로 적혀 있어 넣지 않음: '+r.skip.join(', '):''}${r.junk.length?' · 읽지 못한 글: '+r.junk.join(', ')+(r.junkAll.length>5?` 외 ${r.junkAll.length-5}개`:''):''}${left.length?' · 넣지 못한 이름은 입력칸에 남겨 두었습니다':''}${r.miss.length?' · 명단에 없는 사람은 위쪽 「출석시킬 사람」에서 새 회원으로 넣을 수 있습니다':''}`);
+    setAttNote(`${r.hit.length-was}명 출석${was?` · 이미 출석 ${was}명`:''}${nb?` · 출생연도 ${nb}명 채움`:''}${r.miss.length?' · 명단에 없음: '+r.miss.join(', '):''}${r.amb.length?' · 이름이 같은 회원이 있어 못 넣음(아래에서 직접 누르세요): '+r.amb.join(', '):''}${r.diff.length?' · 출생연도가 명단과 달라 확인 필요: '+r.diff.join(', '):''}${r.skip.length?' · 불참·미정으로 적혀 있어 넣지 않음: '+r.skip.join(', '):''}${r.junk.length?' · 읽지 못한 글: '+r.junk.join(', ')+(r.junkAll.length>5?` 외 ${r.junkAll.length-5}개`:''):''}${r.lost.length?' · 읽지 않은 낱말: '+r.lost.join(', ')+' (사람 이름이면 쉼표로 나누거나 줄을 바꿔 적어 주세요)':''}${left.length?' · 넣지 못한 이름은 입력칸에 남겨 두었습니다':''}${r.miss.length?' · 명단에 없는 사람은 위쪽 「출석시킬 사람」에서 새 회원으로 넣을 수 있습니다':''}`);
     // 명단에 없는 이름은 「출석시킬 사람」 목록에 올린다 (눌러서 새 회원으로 넣는다. 사람 이름이 아닌 글이 섞였으면 눌러서 뺀다)
     //  · 「홍길동님」은 「홍길동」으로 · 이름만 적힌 것이 아니면(장소 ○○, 회비 5000원) 꺼 둔 채로 올린다
     if(r.miss.length){
       const strip=n=>{const c=n.replace(/(님|씨)$/,'');return c.length>=2?c:n;};
-      const add=pendMatch(r.miss.map(n=>({n:strip(n),by:r.missBy[n]||0,g:'',paste:true,unsure:!r.plain[n],off:!r.plain[n]})));
-      add.forEach((e,i)=>{e.raw=r.miss[i];});
+      const add=pendMatch(r.miss.map(n=>({n:strip(n),raw:n,by:r.missBy[n]||0,g:r.missG[n]||'',paste:true,unsure:!r.plain[n],off:!r.plain[n]})));
       pendAdd(add,0,0);openPanel('att',true);}
     return;}
+  // 목록에서 고치던 줄이 열려 있으면, 다른 단추를 누를 때 먼저 반영한다 (「확인」을 안 누르고 바로 「○명 출석」을 눌러도 고친 이름으로 들어가게)
+  const pfi=d.pfx!==undefined?+d.pfx:-1,wasEd=pendEd;
+  if(pendEd>=0&&e.target.closest('#pn')){pendFixApply();if(b.id==='pfxOk'||pfi===wasEd){openPanel('att',true);return;}}
+  if(pfi>=0){pendFresh();if(attPend&&attPend.list[pfi]){pendEd=pfi;openPanel('att',true);const a=$('#pnm');if(a)try{a.focus();a.select();}catch(x){}}return;}
+  if(b.id==='pfxOk'){openPanel('att',true);return;}
   if(d.pend!==undefined){pendFresh();const x=attPend&&attPend.list[+d.pend];if(x&&!x.amb){pendTap(x);openPanel('att',true);}return;}
-  if(b.id==='pendNo'){attPend=null;pendKeep=null;openPanel('att',true);return;}
+  // 성별: 단추에 보이던 값의 반대로
+  if(d.psx!==undefined){pendFresh();const x=attPend&&attPend.list[+d.psx];if(x&&!x.amb){x.sx=d.v==='F'?'M':'F';attPend.at=now();openPanel('att',true);}return;}
+  if(d.palt!==undefined){pendFresh();const x=attPend&&attPend.list[+d.palt];if(x){pendAlt(x);openPanel('att',true);}return;}
+  if(b.id==='pendNo'){attPend=null;pendKeep=null;pendEd=-1;openPanel('att',true);return;}
   if(b.id==='pendGo'){pendGo();return;}
   if(b.id==='pendExp'){pendGo(true);return;}
   if(b.id==='newDone'){attNew=[];openPanel('att',true);return;}
@@ -1777,15 +1946,10 @@ document.addEventListener('change',e=>{
     const keep=()=>{t.dataset.v0=cVal(t);};   // 저장한 칸은 '사람이 바꿔 둔 칸'에서 뺀다
     // 세부 실력은 1·2 만 (같은 조 안에서 위·아래)
     if(k==='lv'){const v=t.value==='1'||t.value==='2'?t.value:'';keep();set(m=>{m.lv=v?m.grade+v:'';});return;}
-    if(k==='by'){const y=parseBy(t.value);if(t.value.trim()&&!y){t.value=m0.by||'';return;}keep();set(m=>{if(y)m.by=y;else delete m.by;opAuto(m);});return;}
+    if(k==='by'){const y=parseBy(t.value);if(t.value.trim()&&!y){t.value=m0.by||'';return;}keep();set(m=>{if(y)m.by=y;else delete m.by;});return;}   // 출생연도만 고친 것으로는 운영진 표시를 건드리지 않는다
     if(k==='adj'){const v=Math.max(-1,Math.min(2,Math.round(+t.value)||0));keep();set(m=>{if(v)m.adj=v;else delete m.adj;});return;}
     // 이름을 고치면 옛 이름을 적어 둔다: 밴드 사진에는 계속 옛 글자로 나오므로, 다음에 읽을 때 같은 사람으로 맞추려는 것이다
-    if(k==='name'){const v=cleanName(t.value);if(!v){t.value=m0.name;return;}keep();set(m=>{
-      if(m.name===v)return;
-      const aka=(Array.isArray(m.aka)?m.aka:[]).filter(x=>x!==v&&x!==m.name);
-      if(/^[가-힣]{2,5}$/.test(m.name)&&!M.some(x=>x!==m&&x.name===m.name))aka.push(m.name);
-      if(aka.length)m.aka=aka.slice(-3);else delete m.aka;
-      m.name=v;opAuto(m);});return;}
+    if(k==='name'){const v=cleanName(t.value);if(!v){t.value=m0.name;return;}keep();set(m=>setName(m,v));return;}
     if(k==='staff'){const v=!!t.checked;keep();set(m=>{m.staff=v;opMark(m);});return;}
     if(k==='grade'){const v=t.value;if(!GV[v])return;keep();set(m=>{if(m.grade!==v){m.grade=v;m.lv='';}});return;}
     if(k==='gender'){const v=t.value==='F'?'F':'M';keep();set(m=>{m.gender=v;});return;}
@@ -1803,7 +1967,9 @@ document.addEventListener('focusout',()=>{if(panelStale)setTimeout(()=>{if(panel
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(pend.length)persist();else poll();renderSoon();}});
 $('#ov').addEventListener('click',e=>{if(e.target.id==='ov')closePanel();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(panel)closePanel();else if(sel){sel=null;render();}}
-  if(e.key==='Enter'&&e.target.id==='upw')$('#unlockGo').click();});
+  if(e.key==='Enter'&&e.target.id==='upw')$('#unlockGo').click();
+  // 목록에서 이름·출생연도를 고치고 Enter(휴대폰 자판의 「완료」): 반영하고 칸을 닫는다
+  if(e.key==='Enter'&&!e.isComposing&&(e.target.id==='pnm'||e.target.id==='pby')&&pendEd>=0){e.preventDefault();pendFixApply();openPanel('att',true);}});
 setInterval(()=>{
   document.querySelectorAll('[data-t]').forEach(el=>{const m=mins(+el.dataset.t);el.textContent=m+'분째';el.classList.toggle('late',m>=15);});
   // 미뤄 둔 패널 그리기, 그리고 켜 둔 채로 8시간이 지나 '지난 모임'이 된 것을 알리기
