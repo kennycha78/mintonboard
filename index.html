@@ -124,7 +124,7 @@ body.view [data-staff]{display:none!important}
 body:not(.view) [data-view]{display:none!important}
 body.view .chip{cursor:default}
 body.view .chip small{font-size:16px;font-weight:700}
-@media(max-width:600px){header h1{font-size:26px}.chip{font-size:17px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+@media(max-width:600px){header h1{font-size:26px}.chip{font-size:17px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}.stack,.stack tbody{display:block}.stack tr{grid-template-columns:minmax(0,1fr)}.stack td input:not([type=checkbox]){width:100%;max-width:100%;box-sizing:border-box}}
 @media(prefers-reduced-motion:no-preference){.chip,button{transition:background .15s}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -1672,7 +1672,7 @@ function pendGo(expOnly){
 // 「출석시킬 사람」 목록 (출석 화면 맨 위)
 // 이름 단추를 눌렀을 때: 넣기 ↔ 빼기 (화면의 안내 그대로 — 한 번 누르면 빠진다)
 // 지금 보고 있는 판(설정 창에 보인다): 올린 것이 휴대폰에 안 보일 때 옛 화면이 남아 있는지 가리는 데 쓴다. 올릴 때마다 바꾼다
-const VER='12-29 일곱째';
+const VER='12-29 여덟째';
 function pendTap(x){if(!x||x.amb)return;if(x.off){x.off=false;return;}x.here=!x.here;}
 // 「다른 사람」: 프로그램이 바로잡은 줄(비슷한 이름 · 출생연도만 다른 회원 · 운영진 이름)을 사진 글자 그대로의 새 회원으로 바꾼다. 한 번 더 누르면 되돌린다
 function pendAlt(x){
@@ -2154,6 +2154,7 @@ function openPanel(p,keep){
     <textarea id="bulk" placeholder="김민준 A 남 85&#10;이서연 C 여 1992&#10;박도윤 B 남 77 운영"></textarea>
     <div class="row"><button class="pri" id="bulkAdd">명단에 추가</button><label class="pri" style="display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;cursor:pointer">엑셀 파일 올리기<input type="file" id="xls" accept=".xlsx,.xls,.csv" style="display:none"></label><span id="bulkMsg">${esc(bulkNote)}</span></div>
     <p style="font-size:14px;color:var(--mut)">엑셀은 첫 줄에 <b>이름 · 급수 · 성별 · 운영진 · 출생연도</b> 제목을 두고 한 줄에 한 명씩 적으면 됩니다. 운영진 칸은 비우거나 O를 적어요. 성별·출생연도를 비우면 기존 값을 그대로 둡니다.</p>
+    <p><b>아래 칸은 바꾸는 즉시 저장됩니다.</b> 「적용」 같은 단추는 없습니다. 다 고쳤으면 맨 위 「← 뒤로」만 누르세요.</p>
     <div class="scroll"><table class="stack"><thead><tr><th>이름</th><th>급수</th><th>세부 실력</th><th>성별</th><th>출생연도</th><th>환산</th><th>게임 수</th><th>운영진</th><th></th></tr></thead><tbody>
     ${M.map(m=>`<tr data-nm="${esc(m.name)}"${memQ&&!m.name.includes(memQ)?' style="display:none"':''}><td><input data-ed="name" data-id="${esc(m.id)}" value="${esc(m.name)}">${m.guest?' 게스트':''}</td>
       <td><select data-ed="grade" data-id="${esc(m.id)}">${GR.map(g=>`<option${g===m.grade?' selected':''}>${g}</option>`).join('')}</select></td>
