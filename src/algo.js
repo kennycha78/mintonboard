@@ -357,7 +357,10 @@ const heldCourts=S=>Object.keys(S.hold||{}).map(Number).filter(c=>c<S.nC&&!S.cou
 //     (26명·4코트에서 미리 2게임을 짜 두면 만남의 절반이 겹침 — 모의시험에서 확인)
 function qGoal(S){
   const w=available(S,stats(S)).length+S.queue.length*4;
-  return Math.max(0,Math.min(+S.qLen||0,Math.floor((w-WT.res)/4)));
+  // 운영진이 설정에서 3게임 이상을 골랐으면 그만큼 보여 주는 것이 먼저다: 남겨 두는 사람을 2명으로 줄인다
+  //  (2026-12-29 사장님: "설정에서 대기 3게임까지 보이게 했는데 여전히 2게임 대기까지만 보여" — 30명·4코트면 기다리는 14명에서 6명을 남겨 2게임뿐이었다)
+  const res=(+S.qLen||0)>=3?2:WT.res;
+  return Math.max(0,Math.min(+S.qLen||0,Math.floor((w-res)/4)));
 }
 
 function refill(S){
