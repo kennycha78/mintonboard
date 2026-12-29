@@ -91,8 +91,9 @@ main{display:grid;gap:18px;padding:18px 20px;max-width:1600px;margin:auto}
 .prow{display:flex;gap:6px;align-items:stretch}
 .prow .mb{flex:1 1 auto;min-width:0}
 .prow .mb.f{background:#ffb8d9;color:#16201c}
-.prow .mb.here{outline:4px solid var(--hd);outline-offset:-4px;font-weight:800}
-.prow .mb span{white-space:nowrap}
+.prow .mb.here{background:var(--hd);color:#fff;border-color:var(--hd);font-weight:800}
+.prow .mb.f.here{background:#c2256f;color:#fff;border-color:#c2256f}
+.prow .mb span{white-space:nowrap;margin-right:6px}
 .prow .sx{min-width:3em;font-weight:800;padding-left:8px;padding-right:8px}
 .prow .sx.f{background:#ffb8d9;color:#16201c;border-color:#e58cb8}
 .prow .pf{padding-left:10px;padding-right:10px;font-size:15px}
@@ -113,7 +114,7 @@ textarea{width:100%;min-height:120px}
 .roster{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:12px;align-content:start}
 .roster h2{margin:0;font-size:22px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
 .roster .mb.f{background:#ffb8d9;color:#16201c;border-color:#f29cc4}
-.roster .mb.f.on{background:var(--hd);color:#fff;border-color:#ff8ec4;box-shadow:inset 8px 0 0 #ff8ec4}
+.roster .mb.f.on{background:#c2256f;color:#fff;border-color:#c2256f}
 .roster h2 span{color:var(--mut);font-size:15px;font-weight:500}
 .startbox{display:grid;gap:8px}
 .startbox b{font-size:22px}
@@ -1671,7 +1672,7 @@ function pendGo(expOnly){
 // 「출석시킬 사람」 목록 (출석 화면 맨 위)
 // 이름 단추를 눌렀을 때: 넣기 ↔ 빼기 (화면의 안내 그대로 — 한 번 누르면 빠진다)
 // 지금 보고 있는 판(설정 창에 보인다): 올린 것이 휴대폰에 안 보일 때 옛 화면이 남아 있는지 가리는 데 쓴다. 올릴 때마다 바꾼다
-const VER='12-29 여섯째';
+const VER='12-29 일곱째';
 function pendTap(x){if(!x||x.amb)return;if(x.off){x.off=false;return;}x.here=!x.here;}
 // 「다른 사람」: 프로그램이 바로잡은 줄(비슷한 이름 · 출생연도만 다른 회원 · 운영진 이름)을 사진 글자 그대로의 새 회원으로 바꾼다. 한 번 더 누르면 되돌린다
 function pendAlt(x){
