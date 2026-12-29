@@ -112,6 +112,8 @@ textarea{width:100%;min-height:120px}
 .st{font-size:13px;color:#bfe3d6}
 .roster{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:12px;align-content:start}
 .roster h2{margin:0;font-size:22px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.roster .mb.f{background:#ffb8d9;color:#16201c;border-color:#f29cc4}
+.roster .mb.f.on{background:var(--hd);color:#fff;border-color:#ff8ec4;box-shadow:inset 8px 0 0 #ff8ec4}
 .roster h2 span{color:var(--mut);font-size:15px;font-weight:500}
 .startbox{display:grid;gap:8px}
 .startbox b{font-size:22px}
@@ -1067,6 +1069,8 @@ const mins=t=>Math.max(0,Math.floor((now()-t)/60000));
 const expIds=()=>Object.keys(S.exp||{}).filter(id=>S.mem[id]);
 const notYet=()=>expIds().filter(id=>!S.present[id]);
 function render(){
+  // 반영되지 못한 「○명 출석」의 목록은 창이 닫혀 있어도 되살려 둔다
+  if(pendKeep)pendFresh();
   sync();const T=stats(S),go=started(S),need=S.minStart||10,t=now();
   document.body.classList.toggle('view',!staffMode);
   // 골라 둔 사람이 그 자리에 그대로 있을 때만 고른 것으로 친다 (다른 기기가 판을 바꿨으면 풀린다)
@@ -1111,10 +1115,12 @@ function render(){
     const fem=m=>m.gender==='F'?0:1,list=today.slice().sort((a,b)=>fem(a)-fem(b)||a.name.localeCompare(b.name,'ko'));
     $('#courts').className='roster';
     $('#courts').innerHTML=`<h2>출석 체크 <span>${ex.length?`온 사람 이름을 누르세요 · ${on.length}명 / 오늘 올 사람 ${today.length}명`:`출석 ${on.length}명`}</span></h2>
+      ${!go&&on.length>=need?`<button class="fill" id="goTop" data-staff>출석 ${on.length}명 · 첫 게임 짜기</button>`:!go&&on.length?`<p style="margin:0">${need}명이 모이면 게임을 짭니다. (${need-on.length}명 더)</p>`:''}
+      ${list.length?'':(waiting?'<p>불러오는 중…</p>':'<p style="margin:0">아직 출석한 사람이 없습니다. 아래 「밴드 참가자 사진 넣기」로 참가자 화면 사진을 넣고, 목록에서 지금 와 있는 사람 이름을 누르면 됩니다.</p>')}
       <div class="grid">${list.map(m=>{const r=S.present[m.id];const st=r?(r.on?'on':'off'):'';
         // 게임이 돌아가는 중에 온 사람을 누르면 퇴장이 아니라 그 사람 창(잠시 비움·쉬기·귀가)을 연다
-        if(go&&r&&r.on)return `<button class="mb on" data-p="who:${esc(m.id)}"><span>${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r.rest?' · 쉬는 중':''}</small></button>`;
-        return `<button class="mb ${st}" data-att="${esc(m.id)}" data-on="${r&&r.on?1:0}"><span>${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r&&!r.on?' · 퇴장':''}</small></button>`}).join('')||(waiting?'<p>불러오는 중…</p>':'<p>아직 출석한 사람이 없습니다. 아래 「밴드 참가자 사진 넣기」로 참가자 화면 사진을 넣으면, 이름·출생연도·급수를 읽어 출석까지 합니다.</p>')}</div>
+        if(go&&r&&r.on)return `<button class="mb on${m.gender==='F'?' f':''}" data-p="who:${esc(m.id)}"><span>${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r.rest?' · 쉬는 중':''}</small></button>`;
+        return `<button class="mb ${st}${m.gender==='F'?' f':''}" data-att="${esc(m.id)}" data-on="${r&&r.on?1:0}"><span>${r&&r.on?'✓ ':''}${esc(m.name)}</span><small>${esc(m.grade)}·${m.gender==='F'?'여':'남'}${r&&!r.on?' · 퇴장':''}</small></button>`}).join('')}</div>
       <div class="row">${go?'<button class="pri" id="attBack">← 게임판으로</button>':''}${backList?'<button id="backList" data-staff>← 사진 목록으로 (방금 출석을 되돌리고 다시 고치기)</button>':''}${ny.length?`<button class="fill" id="allIn" data-staff>아직 안 온 ${ny.length}명 전부 출석</button>`:''}${undo.length?'<button id="undo2" data-staff>방금 누른 것 되돌리기</button>':''}<button data-p="att"${today.length?'':' class="pri"'}>밴드 참가자 사진 넣기 · 게스트 추가</button></div>`;
   }else{
     $('#courts').className='courts';
@@ -1658,12 +1664,14 @@ function pendGo(expOnly){
   pendKeep=ok?{op:undo[undo.length-1].op,prev,made:made.slice(),at:now()}:null;
   attNote=`${nIn}명${expOnly===true?'을 오늘 올 사람으로 올렸습니다. 이 창을 닫고, 온 사람 이름을 누르세요':' 출석'}${nExp?` · 나머지 ${nExp}명은 오늘 올 사람(오는 대로 게임판에서 이름을 누르세요)`:''}${nWas?` · 이미 출석 ${nWas}명`:''}${made.length?` · 새 회원 ${made.length}명을 명단에 넣었습니다`:''}${nOp?` · 운영진 ${nOp}명은 알아서 표시했습니다`:''}`;
   if(ok)render();   // 뒤 화면에 「← 사진 목록으로」 단추가 보이게
+  // 다 넣었으면 창을 닫는다: 뒤 화면 맨 위의 「첫 게임 짜기」가 바로 보이게 (운영진이 「뒤로」를 누르고 이름 30개 아래까지 내려가지 않게)
+  if(ok&&!attPend&&panel==='att'&&!sample){closePanel();flash(attNote);try{window.scrollTo(0,0);}catch(x){}return;}
   if(panel==='att')openPanel('att',true);
 }
 // 「출석시킬 사람」 목록 (출석 화면 맨 위)
 // 이름 단추를 눌렀을 때: 넣기 ↔ 빼기 (화면의 안내 그대로 — 한 번 누르면 빠진다)
 // 지금 보고 있는 판(설정 창에 보인다): 올린 것이 휴대폰에 안 보일 때 옛 화면이 남아 있는지 가리는 데 쓴다. 올릴 때마다 바꾼다
-const VER='12-29 다섯째';
+const VER='12-29 여섯째';
 function pendTap(x){if(!x||x.amb)return;if(x.off){x.off=false;return;}x.here=!x.here;}
 // 「다른 사람」: 프로그램이 바로잡은 줄(비슷한 이름 · 출생연도만 다른 회원 · 운영진 이름)을 사진 글자 그대로의 새 회원으로 바꾼다. 한 번 더 누르면 되돌린다
 function pendAlt(x){
@@ -2119,7 +2127,7 @@ function openPanel(p,keep){
     if(!keep&&!ocrBusy)attNote='';
     const f=($('#q')?.value||'').trim(),box=shown==='att'?$('#attBulk'):null;
     h=`<h2>출석·게스트 ${close}</h2>
-    <p>① 밴드 참가자 사진을 넣어 「오늘 올 사람」으로 올립니다. ② 이 창을 닫고, 온 사람 이름을 누르면 출석입니다. ③ 거의 다 왔으면 「아직 안 온 ○명 전부 출석」을 누릅니다. 늦게 온 사람은 그때까지의 평균 게임 수부터 시작해서 혼자 몰아 치지 않게 합니다.</p>
+    <p>① 밴드 참가자 사진을 넣습니다. ② 나온 목록에서 지금 와 있는 사람 이름을 누르고 「누른 ○명 먼저 출석」을 누릅니다. ③ 나머지는 오는 대로 게임판에서 이름을 누릅니다. 늦게 온 사람은 그때까지의 평균 게임 수부터 시작해서 혼자 몰아 치지 않게 합니다.</p>
     <h3>밴드 참가자 한 번에 넣기</h3>
     <div class="row"><button class="pri" id="attPhotoBtn">참가자 사진 넣기</button><span style="flex:1 1 220px;font-size:14px;color:var(--mut)">밴드 참가자 화면을 캡처한 사진을 고르세요. 여러 장을 한꺼번에 골라도 됩니다. 이름·출생연도·급수를 읽고, 명단에 없는 사람은 새 회원으로 넣습니다(명단을 미리 넣을 필요가 없습니다). 사진은 이 기기 안에서만 읽습니다.</span></div>
     <div class="row"><span id="attMsg" style="flex:1 1 220px;font-weight:700">${esc(attNote)}</span></div>
@@ -2130,7 +2138,7 @@ function openPanel(p,keep){
     <div class="row"><button class="pri" id="attPaste">한 번에 출석</button></div>
     <p style="font-size:14px;color:var(--mut)">이름 뒤 숫자(77, 82)는 출생연도로 읽어, 출생연도가 비어 있는 회원에게 채워 둡니다. 명단에 없는 이름은 위쪽 「출석시킬 사람」에 모아, 눌러서 새 회원으로 넣을 수 있습니다.</p>
     <h3>사진에 없는 회원 출석</h3>
-    <div class="row"><input id="q" placeholder="회원 이름 검색 (예전에 온 적 있는 사람)" value="${esc(f)}"></div>
+    <div class="row"><input id="q" placeholder="회원 이름 검색" style="flex:1 1 220px" value="${esc(f)}"></div>
     <div class="grid" id="attGrid">${attGrid(T)}</div>
     <h3>게스트 추가</h3>
     <div class="row"><input id="gn" placeholder="이름"><select id="gg">${GR.map(g=>`<option>${g}</option>`).join('')}</select><select id="gs"><option value="M">남</option><option value="F">여</option></select><button class="pri" id="gAdd">게스트 출석</button></div>`;
@@ -2305,9 +2313,9 @@ document.addEventListener('click',e=>{
     const q=x.dataset,s=findSeat(S,q.id);if(!s)return null;
     if(q.g!==undefined&&q.i!==undefined){const gm=q.w==='c'?S.courts[+q.g]:S.queue[+q.g],arr=gm&&(q.w==='c'?gm.p:gm);if(!arr||arr[+q.i]!==q.id)return null;}
     return s;};
-  if(b.id==='go'||b.id==='goNow'){
+  if(b.id==='go'||b.id==='goTop'||b.id==='goNow'){
     const cnt=()=>Object.keys(S.present).filter(k=>S.present[k].on&&S.mem[k]).length;
-    if(cnt()<4||(b.id==='go'&&cnt()<(S.minStart||10)))return;
+    if(cnt()<4||(b.id!=='goNow'&&cnt()<(S.minStart||10)))return;
     act(()=>{if(started(S)||cnt()<4)return;startGames(S,at);});return;}
   if(d.adj!==undefined){const id=d.id,v=+d.adj;act(()=>{if(S.present[id])S.present[id].adj=v;});return;}
   if(b.id==='attPhotoBtn'){if(!ocrBusy)$('#attPhoto').click();return;}
