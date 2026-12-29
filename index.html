@@ -91,6 +91,8 @@ main{display:grid;gap:18px;padding:18px 20px;max-width:1600px;margin:auto}
 .prow{display:flex;gap:6px;align-items:stretch}
 .prow .mb{flex:1 1 auto;min-width:0}
 .prow .mb.f{background:#ffb8d9;color:#16201c}
+.prow .mb.here{outline:4px solid var(--hd);outline-offset:-4px;font-weight:800}
+.prow .mb span{white-space:nowrap}
 .prow .sx{min-width:3em;font-weight:800;padding-left:8px;padding-right:8px}
 .prow .sx.f{background:#ffb8d9;color:#16201c;border-color:#e58cb8}
 .prow .pf{padding-left:10px;padding-right:10px;font-size:15px}
@@ -1594,10 +1596,10 @@ function pendGo(expOnly){
   pendFresh();
   if(!attPend||held())return;
   const whole=attPend.list,list=whole.filter(x=>!x.off&&!x.amb);if(!list.length)return;
-  const at=now(),made=[];let nIn=0,nWas=0,nOp=0,done=false;
+  const at=now(),made=[];let nIn=0,nWas=0,nOp=0,nExp=0,done=false;
   leaveSample();
   const ok=act(()=>{
-    made.length=0;nIn=0;nWas=0;nOp=0;done=false;
+    made.length=0;nIn=0;nWas=0;nOp=0;nExp=0;done=false;
     list.forEach(e=>{
       e.pid=null;
       let p=M.find(x=>x.id===e.id);
@@ -1636,7 +1638,7 @@ function pendGo(expOnly){
     });
     sync();
     // expOnly: 아직 다 오지 않았다 — 「오늘 올 사람」으로만 올려 두고, 온 사람은 이름을 눌러 출석시킨다
-    list.forEach(e=>{if(!e.pid||!S.mem[e.pid])return;const r=S.present[e.pid];(S.exp=S.exp||{})[e.pid]=1;if(r&&r.on)nWas++;else{if(!expOnly)doIn(S,e.pid,at);nIn++;}});
+    list.forEach(e=>{if(!e.pid||!S.mem[e.pid])return;const r=S.present[e.pid];(S.exp=S.exp||{})[e.pid]=1;if(r&&r.on)nWas++;else if(expOnly==='sel'?e.here:!expOnly){doIn(S,e.pid,at);nIn++;}else if(expOnly==='sel')nExp++;else nIn++;});
     done=true;
   });
   // 처리하지 못했으면(알림이 떴다) 목록을 그대로 둔다 — 사진을 다시 읽지 않아도 되게
@@ -1654,13 +1656,15 @@ function pendGo(expOnly){
   attPend=left.length?{list:left,nPhoto:prev.nPhoto,total:prev.total,sid:S.sid||'',at:now()}:null;
   // 되돌리거나(되돌리기 단추) 끝내 반영되지 못하면 목록을 되살린다
   pendKeep=ok?{op:undo[undo.length-1].op,prev,made:made.slice(),at:now()}:null;
-  attNote=`${nIn}명${expOnly?'을 오늘 올 사람으로 올렸습니다. 이 창을 닫고, 온 사람 이름을 누르세요':' 출석'}${nWas?` · 이미 출석 ${nWas}명`:''}${made.length?` · 새 회원 ${made.length}명을 명단에 넣었습니다`:''}${nOp?` · 운영진 ${nOp}명은 알아서 표시했습니다`:''}`;
+  attNote=`${nIn}명${expOnly===true?'을 오늘 올 사람으로 올렸습니다. 이 창을 닫고, 온 사람 이름을 누르세요':' 출석'}${nExp?` · 나머지 ${nExp}명은 오늘 올 사람(오는 대로 게임판에서 이름을 누르세요)`:''}${nWas?` · 이미 출석 ${nWas}명`:''}${made.length?` · 새 회원 ${made.length}명을 명단에 넣었습니다`:''}${nOp?` · 운영진 ${nOp}명은 알아서 표시했습니다`:''}`;
   if(ok)render();   // 뒤 화면에 「← 사진 목록으로」 단추가 보이게
   if(panel==='att')openPanel('att',true);
 }
 // 「출석시킬 사람」 목록 (출석 화면 맨 위)
 // 이름 단추를 눌렀을 때: 넣기 ↔ 빼기 (화면의 안내 그대로 — 한 번 누르면 빠진다)
-function pendTap(x){if(!x||x.amb)return;x.off=!x.off;}
+// 지금 보고 있는 판(설정 창에 보인다): 올린 것이 휴대폰에 안 보일 때 옛 화면이 남아 있는지 가리는 데 쓴다. 올릴 때마다 바꾼다
+const VER='12-29 다섯째';
+function pendTap(x){if(!x||x.amb)return;if(x.off){x.off=false;return;}x.here=!x.here;}
 // 「다른 사람」: 프로그램이 바로잡은 줄(비슷한 이름 · 출생연도만 다른 회원 · 운영진 이름)을 사진 글자 그대로의 새 회원으로 바꾼다. 한 번 더 누르면 되돌린다
 function pendAlt(x){
   if(!x||x.amb||!(x.fixd||x.alt))return;
@@ -1709,7 +1713,7 @@ function pendHtml(){
   // 지금 와 있는 사람과 합쳐 몇 명인가 (샘플의 가짜 출석, 마감 안 된 지난 모임의 출석은 세지 않는다)
   const cur=sample||oldSession()?[]:Object.keys(S.present).filter(k=>S.present[k].on);
   const have=new Set(go.map(x=>(live(x)||x).id).concat(cur)).size;
-  const one=one1;
+  const one=one1,nH=go.filter(x=>x.here).length;
   const fix=L.filter(x=>x.was&&!x.alt).map(x=>`${x.n}(사진 글자: ${x.was})`),amb=L.filter(x=>x.amb).map(x=>x.n),tw=L.filter(x=>x.twin&&!x.off).map(x=>x.n+(yy(x)?' '+yy(x):'')),df=L.filter(x=>x.diff&&!x.off).map(x=>`${x.n}(명단 ${x.diff} · 밴드 ${x.g})`);
   const yd=L.filter(x=>x.ydiff&&!x.alt&&!x.off).map(x=>`${x.n}(명단 ${String(x.ydiff).slice(2)} · 사진 ${yy(x)})`),out=L.filter(x=>x.out&&x.off).map(x=>x.n),uns=L.filter(x=>x.unsure&&x.off).map(x=>x.n);
   const soft=L.some(x=>x.fixd&&!x.alt&&!x.off);
@@ -1720,19 +1724,20 @@ function pendHtml(){
   if(pendEd>=L.length)pendEd=-1;
   const row=(x,i)=>{
     const f=sexOf(x)==='F',dead=x.off||x.amb;
-    let h=`<div class="prow"><button class="mb${isNew(x)?' new':''}${dead?' skip':''}${f&&!dead?' f':''}" data-pend="${i}"><span>${esc(x.n)}</span><small>${esc([yy(x),x.g||(isNew(x)?'급수?':''),x.op?'운영진':'',tag(x)].filter(Boolean).join(' · '))}</small></button>`
+    let h=`<div class="prow"><button class="mb${isNew(x)?' new':''}${dead?' skip':''}${f&&!dead?' f':''}${x.here&&!dead?' here':''}" data-pend="${i}"><span>${x.here&&!dead?'✓ ':''}${esc(x.n)}</span><small>${esc([yy(x),x.g||(isNew(x)?'급수?':''),x.op?'운영진':'',tag(x)].filter(Boolean).join(' · '))}</small></button>`
       +(x.amb?'':`<button class="sx${f?' f':''}" data-psx="${i}" data-v="${f?'F':'M'}" aria-label="성별 바꾸기">${f?'여':'남'}</button>`)
       +(x.fixd||x.alt?`<button class="pf" data-palt="${i}">${x.alt?'되돌리기':'다른 사람'}</button>`:'')
       +(x.near&&isNew(x)&&!x.alt&&!dead?`<button class="pf" data-pnear="${i}">명단의 ${esc(x.near.n)}</button>`:'')
       +`<button class="pf" data-pfx="${i}">${pendEd===i?'닫기':'고치기'}</button></div>`;
-    if(pendEd===i)h+=`<div class="prow ed"><b>고치기${x.raw!==x.n?` (사진 글자: ${esc(x.raw)})`:''}</b><input id="pnm" value="${esc(x.n)}" aria-label="이름" enterkeyhint="done" autocomplete="off"><select id="pgr" aria-label="급수">${GR.map(g=>`<option${g===mg(x)?' selected':''}>${g}</option>`).join('')}</select><input id="pby" inputmode="numeric" value="${esc(x.by||'')}" placeholder="출생연도" aria-label="출생연도" autocomplete="off"><button class="pri" id="pfxOk">확인</button></div>`;
+    if(pendEd===i)h+=`<div class="prow ed"><b>고치기${x.raw!==x.n?` (사진 글자: ${esc(x.raw)})`:''}</b><input id="pnm" value="${esc(x.n)}" aria-label="이름" enterkeyhint="done" autocomplete="off"><select id="pgr" aria-label="급수">${GR.map(g=>`<option${g===mg(x)?' selected':''}>${g}</option>`).join('')}</select><input id="pby" inputmode="numeric" value="${esc(x.by||'')}" placeholder="출생연도" aria-label="출생연도" autocomplete="off"><button class="pri" id="pfxOk">확인</button><button id="pfxOff">오늘 안 옴 · 목록에서 빼기</button></div>`;
     return h;};
   // 이름이 한 글자만 다르고 출생연도가 같은 두 사람: 같은 사람을 다르게 읽은 것일 수 있다
   const pair=[];go.forEach((a,i)=>go.slice(i+1).forEach(b=>{if(a.by&&a.by===b.by&&a.n.length>=3&&one(a.n,b.n)&&(isNew(a)||isNew(b)))pair.push(a.n+' / '+b.n);}));
   const tag=x=>x.amb?'직접 누르세요':x.out&&x.off?'퇴장함':x.unsure&&x.off?'눌러서 넣기':x.alt?'새 회원(다른 사람)':isNew(x)?'새 회원':x.ren?'이름 고침':'';
   return `<div class="pend">
     <p><b>출석시킬 사람 ${go.length}명</b>${attPend.nPhoto?` — 사진 ${attPend.nPhoto}장에서 읽었습니다.${nw?` 이 가운데 <b>${nw}명은 명단에 없어 새 회원으로 넣습니다.</b>`:''}`:` — 글에 적힌 이름 가운데 명단에 없는 사람입니다.${nw?' <b>새 회원으로 넣습니다.</b>':''}`} </p>
-    <p><b>여자 회원은 「남」을 눌러 「여」로 바꾸세요</b>(한 번 바꾸면 다음 모임에도 기억합니다). <b>이름이 틀리게 읽혔으면 「고치기」</b>, 안 올 사람은 이름을 눌러 뺍니다.</p>
+    <p><b>여자 회원은 「남」을 눌러 「여」로 바꾸세요</b>(한 번 바꾸면 다음 모임에도 기억합니다). <b>이름이 틀리게 읽혔으면 「고치기」</b>(오늘 안 올 사람도 「고치기」에서 뺍니다).</p>
+    <p><b>지금 와 있는 사람은 이름을 누르세요(✓).</b> 누른 사람만 먼저 출석시켜 게임을 짜고, 나머지는 「오늘 올 사람」으로 남아 오는 대로 이름을 누르면 됩니다.</p>
     ${attPend.total>have?`<p><b>밴드 참가자는 ${attPend.total}명인데, 지금 ${have}명입니다.</b> 빠진 화면을 캡처해 「참가자 사진 넣기」로 더 넣으세요.</p>`:''}
     <div class="plist">${L.map((x,i)=>i).sort((a,b)=>(sexOf(L[a])==='F'?0:1)-(sexOf(L[b])==='F'?0:1)||a-b).map(i=>row(L[i],i)).join('')}</div>
     ${opy.length?`<p>운영진의 출생연도를 바로잡았습니다: ${esc(opy.join(', '))}</p>`:''}
@@ -1746,9 +1751,8 @@ function pendHtml(){
     ${out.length?`<p>오늘 왔다가 퇴장한 사람이라 빼 두었습니다. 다시 왔으면 이름을 눌러 넣으세요: ${esc(out.join(', '))}</p>`:''}
     ${uns.length?`<p>사람 이름인지 알 수 없어 빼 두었습니다. 사람이면 눌러서 넣으세요: ${esc(uns.join(', '))}</p>`:''}
     ${amb.length?`<p>이름이 같은 회원이 여럿이라 고르지 못했습니다. 아래에서 직접 눌러 주세요: ${esc(amb.join(', '))}</p>`:''}
-    <div class="row"><button class="fill" id="pendExp" style="flex:1 1 100%"${go.length?'':' disabled'}>아직 다 안 왔음 · ${go.length}명을 오늘 올 사람으로 올리기</button></div>
-    <p style="font-size:14px;color:var(--mut)">올려 두면 게임판에 이 사람들만 나옵니다. 온 사람 이름을 누르면 출석이고, 거의 다 왔을 때 「아직 안 온 ○명 전부 출석」을 한 번 누르면 됩니다. 지금 모두 와 있으면 아래 「○명 출석」을 누르세요.</p>
-    <div class="row"><button class="pri" id="pendGo"${go.length?'':' disabled'}>${go.length}명 출석${nw?` (새 회원 ${nw}명)`:''}</button><button id="pendNo">목록 지우기</button></div>
+    <div class="row"><button class="fill" id="pendSel" style="flex:1 1 100%"${nH?'':' disabled'}>${nH?`누른 ${nH}명 먼저 출석${go.length-nH?` · 나머지 ${go.length-nH}명은 오늘 올 사람으로`:''}`:'지금 와 있는 사람 이름을 누르세요'}</button></div>
+    <div class="row"><button class="pri" id="pendGo"${go.length?'':' disabled'}>${go.length}명 모두 출석${nw?` (새 회원 ${nw}명)`:''}</button><button id="pendExp"${go.length?'':' disabled'}>출석 없이 ${go.length}명을 오늘 올 사람으로만</button><button id="pendNo">목록 지우기</button></div>
   </div>`;
 }
 // 방금 넣은 새 회원: 사진에 없는 성별과 운영진 여부를 그 자리에서 고친다 (칸은 「회원 명단」의 것과 같은 방식으로 저장된다)
@@ -2173,6 +2177,7 @@ function openPanel(p,keep){
   if(p==='set'){
     const sc=sheetCfg(),mx=+S.mix===2?2:1;
     h=`<h2>설정 ${close}</h2>
+    <p style="font-size:13px;color:var(--mut)">이 화면의 판: ${VER} · 칸을 바꾸면 바로 적용됩니다.</p>
     ${window.claude?'':`<h3>구글시트 연결</h3><p>같은 주소를 쓰는 기기는 모두 같은 게임판을 함께 씁니다. 비밀번호는 시트에 걸어 두었을 때만 넣습니다(걸지 않았으면 비워 둡니다). 이 기기에만 기억됩니다.</p>
     <div class="row"><input id="su" placeholder="웹앱 주소 (https://script.google.com/...)" value="${esc(sc.url)}" style="flex:1 1 320px"><input id="sp" type="password" placeholder="비밀번호 (걸어 두었을 때만)" value="${esc(sc.pw)}"><button class="pri" id="sheetSave">연결</button></div>`}
     <div class="row">코트 수 <input id="nc" type="number" min="1" max="8" value="${S.nC}" style="width:80px"> 다음 게임 미리 보여 주기: 최대 <input id="ql" type="number" min="0" max="4" value="${S.qLen}" style="width:80px">게임</div>
@@ -2337,6 +2342,8 @@ document.addEventListener('click',e=>{
   if(b.id==='pendNo'){attPend=null;pendKeep=null;pendEd=-1;openPanel('att',true);return;}
   if(b.id==='pendGo'){pendGo();return;}
   if(b.id==='pendExp'){pendGo(true);return;}
+  if(b.id==='pendSel'){pendGo('sel');return;}
+  if(b.id==='pfxOff'){const x=attPend&&attPend.list[wasEd];if(x){x.off=true;x.here=false;}pendEd=-1;openPanel('att',true);return;}
   if(b.id==='newDone'){attNew=[];openPanel('att',true);return;}
   // 새 회원의 성별·운영진 단추: 단추에 보이던 값의 반대로 바꾼다 (두 사람이 같이 눌러도 뒤집히지 않게)
   if(d.tg){const id=d.id,k=d.tg,v=d.v;act(()=>{const m=M.find(x=>x.id===id);if(!m)return;if(k==='gender')m.gender=v==='F'?'M':'F';else if(k==='staff'){m.staff=v!=='1';opMark(m);}});return;}
@@ -2525,6 +2532,8 @@ document.addEventListener('click',e=>{
   doSwap({id:q.id,key:s.key,i:s.i},{id});
 },true);
 document.addEventListener('change',e=>{
+  // 설정 칸은 바꾸고 손을 떼면 바로 적용한다 (2026-12-29 사장님: "적용을 어디에 눌러??" — 「적용」 단추가 아래쪽에 있어 못 찾았다)
+  if(panel==='set'&&staffMode&&['nc','ql','ms','af','at','am','mx','sv'].includes(e.target.id)){const sb=$('#setSave');if(sb){sb.click();flash('설정을 적용했습니다.');}return;}
   const t=e.target;
   if(t.id==='attPhoto'){const fs=[...t.files];t.value='';if(staffMode)readPhotos(fs);return;}
   // 선택 칸에서 값을 골랐으면 고르는 창은 닫힌 것이다
