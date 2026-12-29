@@ -116,6 +116,8 @@ textarea{width:100%;min-height:120px}
 .roster .mb.f{background:#ffb8d9;color:#16201c;border-color:#f29cc4}
 .roster .mb.f.on{background:#c2256f;color:#fff;border-color:#c2256f}
 .roster h2 span{color:var(--mut);font-size:15px;font-weight:500}
+#kind{display:inline-block;margin-left:10px;padding:3px 12px;border-radius:999px;font-size:.55em;font-weight:800;vertical-align:middle;background:#ffd23f;color:#16201c}
+#kind.tb{background:#fff;color:#0b4a3b}
 .startbox{display:grid;gap:8px}
 .startbox b{font-size:22px}
 .startbox p{margin:0}
@@ -131,7 +133,7 @@ body.view .chip small{font-size:16px;font-weight:700}
 </head>
 <body>
 <header>
-  <h1>민턴보드</h1>
+  <h1>민턴보드<span id="kind"></span></h1>
   <div class="meta" id="meta">불러오는 중…</div>
   <div class="sp"></div>
   <div class="seg" id="mode" data-staff><button data-m="f">친목모드</button><button data-m="m">시합모드</button></div>
@@ -182,7 +184,10 @@ const lastW={m:'',s:''};
 // 운영진 화면 / 회원용 화면(이름·급수만, 누를 수 없음). 기기마다 기억
 let staffMode=true;try{staffMode=localStorage.getItem('mb_view')!=='1';}catch(e){}
 // 태블릿용 주소(…/mintonboard/?tablet)로 열면 언제나 회원용 화면으로 시작
-if(/[?&]tablet\b/.test(location.search))staffMode=false;
+const TABLET=/[?&]tablet\b/.test(location.search);
+if(TABLET)staffMode=false;
+// 두 주소가 겉보기에 같아 헷갈린다(2026-12-29 사장님): 제목 옆과 탭 이름에 어느 쪽인지 적는다
+try{const k=document.querySelector('#kind');if(k){k.textContent=TABLET?'태블릿':'운영진용';k.className=TABLET?'tb':'';}document.title=TABLET?'민턴보드(태블릿)':'민턴보드(운영진용)';}catch(x){}
 function setStaff(v){staffMode=v;sel=null;try{localStorage.setItem('mb_view',v?'0':'1');}catch(e){}render();}
 
 function blank(){return {mode:'f',present:{},courts:[null,null,null,null],queue:[],hist:[],pairs:[],pairTarget:2,qLen:2,nC:4,go:false,hold:{},minStart:10,age:Object.assign({},AGE),pin:'0',svc:SVC,mix:1,sid:''}}
@@ -1141,7 +1146,7 @@ function pendGo(expOnly){
 // 「출석시킬 사람」 목록 (출석 화면 맨 위)
 // 이름 단추를 눌렀을 때: 넣기 ↔ 빼기 (화면의 안내 그대로 — 한 번 누르면 빠진다)
 // 지금 보고 있는 판(설정 창에 보인다): 올린 것이 휴대폰에 안 보일 때 옛 화면이 남아 있는지 가리는 데 쓴다. 올릴 때마다 바꾼다
-const VER='12-29 여덟째';
+const VER='12-29 아홉째';
 function pendTap(x){if(!x||x.amb)return;if(x.off){x.off=false;return;}x.here=!x.here;}
 // 「다른 사람」: 프로그램이 바로잡은 줄(비슷한 이름 · 출생연도만 다른 회원 · 운영진 이름)을 사진 글자 그대로의 새 회원으로 바꾼다. 한 번 더 누르면 되돌린다
 function pendAlt(x){
