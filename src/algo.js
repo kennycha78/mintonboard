@@ -73,6 +73,7 @@ const ffWant=(S,T,id)=>!!S.mem[id]&&sx(S.mem[id])==='F'&&ffFirst(S)&&!!T.gOn&&T.
 
 // ── 운영진이 적어 둔 규칙 (S.rules, 설정의 「규칙」 칸) ──
 // k:'no' 두 사람(a·b)이 같은 게임에 들지 않게 · 'nopar' 같은 팀이 되지 않게 · 'nomix' 그 사람(a)은 남녀가 섞인 게임에 들지 않게
+//   'with' 두 사람(a·b)을 오늘 n게임은 같은 팀으로 (부부·친구·처음 온 사람) — activePairs 가 채울 때까지 짝으로 내놓는다
 const rulesOf=S=>Array.isArray(S.rules)?S.rules:[];
 const noMix=(S,id)=>rulesOf(S).some(r=>r.k==='nomix'&&r.a===id);
 // 이 네 사람(q: 앞 둘이 한 팀)이 규칙을 몇 개 어기는지
@@ -80,6 +81,7 @@ function breaks(q,S){
   const R=rulesOf(S);if(!R.length)return 0;
   const m=q.filter(id=>sx(S.mem[id])==='M').length,mixed=m>0&&m<4;let n=0;
   for(const r of R){
+    if(r.k==='with')continue;          // 「같이 치기」는 막는 규칙이 아니다 (activePairs 가 짝으로 내놓는다)
     const ia=q.indexOf(r.a);if(ia<0)continue;
     if(r.k==='nomix'){if(mixed)n++;continue;}
     const ib=q.indexOf(r.b);if(ib<0)continue;
@@ -130,8 +132,15 @@ function busyIds(S){
 }
 
 function activePairs(S,T){
-  if(S.mode!=='m')return [];
-  return S.pairs.filter(([a,b])=>(T.par[pk(a,b)]||0)<S.pairTarget);
+  const out=S.mode==='m'?S.pairs.filter(([a,b])=>(T.par[pk(a,b)]||0)<S.pairTarget):[];
+  // 규칙 「같이 치기」: 둘 다 와 있고(쉬는 중 아님) 아직 n게임을 같은 팀으로 못 쳤으면 짝이다. 한 사람은 한 번에 한 짝만
+  const here=id=>!!S.mem[id]&&!!S.present[id]&&S.present[id].on&&!S.present[id].rest,used=new Set();out.forEach(p=>p.forEach(id=>used.add(id)));
+  rulesOf(S).forEach(r=>{
+    if(r.k!=='with'||!here(r.a)||!here(r.b)||used.has(r.a)||used.has(r.b))return;
+    if((T.par[pk(r.a,r.b)]||0)>=Math.max(1,+r.n||1))return;
+    const p=[r.a,r.b];p.rule=true;out.push(p);used.add(r.a);used.add(r.b);
+  });
+  return out;
 }
 
 // 게임 하나에 매기는 벌점의 무게 (낮을수록 좋은 게임). 가짜 회원으로 여러 상황 × 30일을 돌려 보며 맞춘 값이다.
@@ -154,6 +163,8 @@ const WT={
   hold:15*60000,                   // 여복을 기다리게 두는 가장 긴 시간. 이보다 오래 기다린 여자는 혼복으로라도 넣는다
   holdM:1,                         // 남자도 기다리는 남자가 넷이 안 되면 맨 앞에서 건너뛴다(여자를 혼복으로 끌고 가지 않게)
   fpool:7,                         // 맨 앞사람과 같은 성별을 줄 뒤에서 불러와 고를 수 있게 하는 수(맨 앞사람 포함)
+  withw:300,                       // 규칙 「같이 치기」의 두 사람을 떼어 놓는 게임 (한 사람만 넣거나 상대 팀으로 넣을 때)
+  away:5*60000,                    // 「잠시 비움」은 이만큼 지나면 저절로 돌아온다 (기다리던 순서 그대로)
   ban:1000,                        // 운영진이 적어 둔 규칙을 어기는 게임 (규칙 하나당). 다른 길이 하나라도 있으면 짜이지 않는다
   odd:170,                         // 남3·여1(여3·남1), 남남 대 여여 — 다른 길이 없을 때만
   rest:40,                         // 방금 게임이 끝난 사람을 쉬지 않고 바로 또 넣을 때 (한 사람당). 기다리던 사람이 먼저다.
@@ -190,7 +201,9 @@ function cost(q,S,T,rank,minE,pairs,noise){
     else c+=WT.odd;
   }else if(m===1||m===3)c+=WT.odd;
   //    여자 회원은 여복이 먼저: 여복이 아닌 게임에 들어가는 여자마다 벌점 (여복을 짤 수 없는 날·오래 기다린 사람은 빼고)
-  if(m>0&&m<4)q.forEach(id=>{if(ffWant(S,T,id))c+=WT.fmix;});
+  //    (규칙 「같이 치기」의 두 사람이 한 팀으로 든 게임은 빼고 — 부부가 같이 치려면 혼복이어야 한다)
+  const tog2=pairs.some(p=>{if(!p.rule)return false;const ia=q.indexOf(p[0]),ib=q.indexOf(p[1]);return ia>=0&&ib>=0&&(ia<2)===(ib<2);});
+  if(m>0&&m<4&&!tog2)q.forEach(id=>{if(ffWant(S,T,id))c+=WT.fmix;});
   //    운영진이 적어 둔 규칙(누구와 누구는 같이 안 치게, 누구는 혼복 제외)
   c+=breaks(q,S)*WT.ban;
   // 5) 같은 사람과 겹치지 않게: 오늘 만난 횟수가 많을수록, 같은 파트너일수록, 바로 앞 게임에서 만났을수록
@@ -207,10 +220,11 @@ function cost(q,S,T,rank,minE,pairs,noise){
     if(P[a].staff&&!P[b].staff)c+=Math.max(0,G[b]-1)*2;
   });
   // 7) 시합모드: 지정 파트너는 함께, 따로 치지 않게
-  pairs.forEach(([a,b])=>{
-    const ia=q.indexOf(a),ib=q.indexOf(b);
-    if((ia<0)!==(ib<0))c+=40;
-    else if(ia>=0&&(ia<2)!==(ib<2))c+=40;
+  pairs.forEach(p=>{
+    const [a,b]=p,ia=q.indexOf(a),ib=q.indexOf(b);
+    const w=p.rule?WT.withw:40;
+    if((ia<0)!==(ib<0))c+=w;
+    else if(ia>=0&&(ia<2)!==(ib<2))c+=w;
   });
   if(noise)c+=Math.random()*noise;
   return c;
@@ -259,7 +273,8 @@ function makeGame(S,opt={}){
   const free=id=>{const b=mate(id);return !b||av.includes(b);};
   // 같은 성별 게임을 기다릴 사람: 지금 기다리는 같은 성별이 넷이 안 되면(나머지는 치는 중) 맨 앞이어도 건너뛴다
   const nAv={M:0,F:0};av.forEach(id=>nAv[sx(S.mem[id])]++);
-  const held=id=>nAv[sx(S.mem[id])]<4&&sameWait(S,T,id);
+  const ruleMate=id=>pairs.some(p=>p.rule&&p.includes(id));     // 「같이 치기」 짝이 남은 사람은 여복을 기다리지 않는다
+  const held=id=>nAv[sx(S.mem[id])]<4&&sameWait(S,T,id)&&!ruleMate(id);
   let head=pool.find(id=>free(id)&&!held(id));
   if(head==null){
     // 기다리는 사람이 모두 그런 사람뿐: 다음 게임을 미리 짜는 것이면 짜지 않고 둔다(코트가 끝나면 사람이 늘어 여복·남복이 된다).
@@ -280,7 +295,7 @@ function makeGame(S,opt={}){
     }
   }
   // 미리 짜는 다음 게임에는, 여복(남복)을 기다릴 사람을 혼복·남3여1 로 묶어 두지 않는다
-  if(opt.soft&&best){const g0=sx(S.mem[best[0]]);if(best.some(id=>sx(S.mem[id])!==g0)&&best.some(held))return null;}
+  if(opt.soft&&best&&!best.some(ruleMate)){const g0=sx(S.mem[best[0]]);if(best.some(id=>sx(S.mem[id])!==g0)&&best.some(held))return null;}
   // 규칙을 어기는 게임밖에 못 골랐으면(맨 앞사람이 규칙에 걸린 사람): 그 사람을 빼고 한 번 더 짠다.
   // 그래도 못 짜면 미리 짜는 다음 게임은 비워 두고, 빈 코트를 채울 때만 어쩔 수 없이 그대로 낸다(운영진이 이름을 눌러 바꿀 수 있다)
   if(best&&breaks(best,S)){
@@ -361,6 +376,7 @@ function fillCourt(S,i,now){
 
 // 빈 코트 여러 개 채우기: 미리 짜둔 다음 게임부터 넣고, 모자라면 한꺼번에 짠다
 function fillMany(S,idx,now){
+  relAway(S,now);
   idx=idx.filter(i=>i<S.nC&&!S.courts[i]);
   idx.forEach(i=>{if(S.queue.length)S.courts[i]={p:S.queue.shift(),t:now};});
   const rest=idx.filter(i=>!S.courts[i]);
@@ -379,6 +395,7 @@ function startGames(S,now){
 const sameAgain=(n,p)=>!!n&&n.filter(id=>p.includes(id)).length>=3;
 
 function endCourt(S,i,now){
+  relAway(S,now);
   const g=S.courts[i];if(!g)return;
   S.hist.push({p:g.p,c:i,t:g.t,e:now});
   g.p.forEach(id=>{if(S.present[id])S.present[id].wait=now;});
@@ -447,22 +464,41 @@ function catchUp(S,id){
 }
 // 출석 (퇴장했다 다시 온 사람 포함)
 function doIn(S,id,now){
+  relAway(S,now);
   const r=S.present[id];
   if(r){r.on=true;r.rest=false;r.wait=now;catchUp(S,id);}else checkIn(S,id,now);
   relHold(S,now);refill(S);
 }
 // 오늘 귀가: 치는 중이면 다른 사람으로 바꾸고, 다음 게임에 들어 있었으면 그 게임을 다시 짠다
 function setOut(S,id,now){
+  relAway(S,now);
   const r=S.present[id];if(!r||!r.on)return;
-  subOut(S,id,now);r.on=false;dropFromQueue(S,id);
+  subOut(S,id,now);r.on=false;if(r.away!==undefined)delete r.away;dropFromQueue(S,id);
   relHold(S,now);refill(S);
 }
 // 잠시 쉬기 / 다시 들어가기
 function setRest(S,id,v,now){
+  relAway(S,now);
   const r=S.present[id];if(!r||!r.on)return;
-  if(v){if(r.rest)return;subOut(S,id,now);r.rest=true;dropFromQueue(S,id);}
-  else{if(!r.rest)return;r.rest=false;r.wait=now;catchUp(S,id);}
+  if(v){if(r.rest){if(r.away!==undefined)delete r.away;return;}subOut(S,id,now);r.rest=true;dropFromQueue(S,id);}
+  else{if(!r.rest)return;r.rest=false;
+    // 잠시 비웠던 사람은 기다리던 순서 그대로 돌아온다. 쉬었던 사람은 지금부터 다시 기다린다
+    if(r.away!==undefined)delete r.away;else{r.wait=now;catchUp(S,id);}}
   relHold(S,now);refill(S);
+}
+// 잠시 비움(화장실·통화): 게임에서 빼고 다른 사람을 넣는다. WT.away 가 지나면 저절로 돌아오고, 기다리던 순서는 그대로다
+function setAway(S,id,now){
+  relAway(S,now);
+  const r=S.present[id];if(!r||!r.on||r.rest)return;
+  subOut(S,id,now);r.rest=true;r.away=now;dropFromQueue(S,id);
+  relHold(S,now);refill(S);
+}
+// 잠시 비운 지 WT.away 가 지난 사람을 돌려놓는다 (판을 바꾸는 동작마다 먼저 부른다)
+function relAway(S,now){
+  let n=0;
+  Object.keys(S.present||{}).forEach(id=>{const r=S.present[id];
+    if(r&&r.away!==undefined&&(!r.on||!r.rest||now-r.away>=WT.away)){if(r.on&&r.rest){r.rest=false;n++;}delete r.away;}});
+  return n;
 }
 // 어느 게임의 몇 번째 자리에 있는지. key 는 그 게임을 알아보는 값 (코트: 코트 번호와 시작 시각, 다음 게임: 네 사람)
 const qkey=q=>q.slice().sort().join(',');
@@ -491,4 +527,4 @@ function checkIn(S,id,now){
   S.present[id]={on:true,rest:false,off:Math.floor(avg),wait:now};
 }
 
-if(typeof module!=='undefined')module.exports={GV,AGE,YEAR,SVC,WT,mixOf,rulesOf,noMix,breaks,sx,ffFirst,ffWant,sameWait,pickSub,subOut,replaceQueue,dropFromQueue,catchUp,doIn,setOut,setRest,qkey,findSeat,swapSeats,svcCap,svcIdx,isBeg,cost,gv,gv0,ded,ageOf,isHigh,hiThr,pk,started,stats,makeGame,makeBatch,qGoal,refill,fillCourt,fillMany,startGames,endCourt,relHold,checkIn,busyIds,eff,adjOf,available,heldCourts};
+if(typeof module!=='undefined')module.exports={GV,AGE,YEAR,SVC,WT,mixOf,rulesOf,noMix,breaks,sx,ffFirst,ffWant,sameWait,pickSub,subOut,replaceQueue,dropFromQueue,catchUp,doIn,setOut,setRest,setAway,relAway,activePairs,qkey,findSeat,swapSeats,svcCap,svcIdx,isBeg,cost,gv,gv0,ded,ageOf,isHigh,hiThr,pk,started,stats,makeGame,makeBatch,qGoal,refill,fillCourt,fillMany,startGames,endCourt,relHold,checkIn,busyIds,eff,adjOf,available,heldCourts};
