@@ -1725,8 +1725,12 @@ function photoLines(ws,W){
   // 글자 단: 낱말 왼쪽 끝이 가장 많이 모인 자리
   const bk=W*0.012,cnt={};
   ws.forEach(w=>{if(/[가-힣0-9]/.test(w.t)){const k=Math.round(w.b[0]/bk);cnt[k]=(cnt[k]||0)+1;}});
-  let best=-1,bn=0;Object.keys(cnt).forEach(k=>{const n=cnt[k]+((cnt[+k-1]||0)+(cnt[+k+1]||0))*.5;if(n>bn){bn=n;best=+k;}});
+  const sc=k=>cnt[k]+((cnt[+k-1]||0)+(cnt[+k+1]||0))*.5;
+  let best=-1,bn=0;Object.keys(cnt).forEach(k=>{const n=sc(k);if(n>bn){bn=n;best=+k;}});
   if(best<0)return [];
+  // 글자를 한 자씩 떼어 읽은 사진은 이름의 둘째 글자 자리에도 낱말이 많이 모인다(성이 떨어져 나간다).
+  // 그래서 가장 많이 모인 자리가 아니라, 그만큼 많이 모인 자리들 가운데 가장 왼쪽을 글자 단으로 본다
+  Object.keys(cnt).map(Number).sort((a,b)=>a-b).some(k=>{if(sc(k)>=bn*.6&&cnt[k]>=(cnt[k+1]||0)){best=k;return true;}return false;});
   const col=best*bk,tol=W*0.018,hm=pMed(ws.map(w=>w.b[3]-w.b[1]))||1;
   // 높이가 같은 낱말끼리 한 줄
   const s=ws.slice().sort((a,b)=>(a.b[1]+a.b[3])-(b.b[1]+b.b[3])),lines=[];
@@ -1749,7 +1753,14 @@ function photoLines(ws,W){
 const P_SKIP=/^(참가|참석|불참|댓글|좋아요|운영진|공동리더|멤버|리더)|^(공지|확인|감사|미정|대기|삭제|제외|밴드|일정|취소|사진|투표)$/;
 const P_UNIT='(?!\\d|(?:시|분|명|개|번|살|세|회|일|월|원)(?![가-힣]))';   // 77분당·77인천 같은 지역 이름은 그대로 읽는다
 function photoName(flat,first){
-  const s=flat.replace(/[^가-힣0-9\/()A-Za-z]/g,''),m=/^[가-힣]+/.exec(s);
+  const s=flat.replace(/[^가-힣0-9\/()A-Za-z]/g,'');
+  // 「81/홍길동/B」 「81홍길동」: 출생연도를 앞에 적은 이름
+  const ld=/^\(?((?:19|20)?\d{2})\)?\/?([가-힣]{2,4})(?![가-힣])(.*)$/.exec(s);
+  if(ld&&!P_SKIP.test(ld[2])&&!/^(시|분|명|개|번|살|세|회|일|월|원|년)/.test(ld[2])){
+    const v=parseBy(ld[1].slice(-2));
+    if(v>=YEAR-85&&v<=YEAR-15)return {n:ld[2],yy:ld[1].slice(-2),rest:ld[3].replace(/^[\/()]+/,'')||'/'};
+  }
+  const m=/^[가-힣]+/.exec(s);
   if(!m)return null;
   let nm=m[0],loose=false;
   if(nm.length>4&&first){
@@ -1776,6 +1787,8 @@ function photoRows1(ws,W){
   L.forEach((l,i)=>{if(!cur||L[i-1].time||l.cy-L[i-1].cy>small*2.4){cur=[];rows.push(cur);}cur.push(l);});
   rows.forEach((r,ri)=>{
     const a=r[0];if(a.time)return;
+    // 「조선옥 82님이 추가」: 누가 대신 넣어 주었다는 글이지 참가자가 아니다
+    if(/님이(추가|초대|신청|등록)?$|님이추/.test(a.flat))return;
     const nm=photoName(a.flat,a.first);if(!nm)return;
     const b=r[1]&&!r[1].time?r[1]:null;
     // 맨 위에서 이름이 가려지고 소개·시각만 보이는 줄은 사람으로 읽지 않는다
@@ -1913,7 +1926,9 @@ function photoPeople(photos){
   const ppl=[],key=r=>r?r.n+'|'+r.yy:'';
   photos.forEach((rows,pi)=>rows.forEach((r,ri)=>{
     let p=ppl.find(x=>x.n===r.n&&(x.yy===r.yy||!x.yy||!r.yy));
-    if(!p){p={n:r.n,yy:r.yy,gs:{},votes:0,ph:new Set(),nb:new Set(),weak:true};ppl.push(p);}
+    if(!p){p={n:r.n,yy:r.yy,gs:{},votes:0,ph:new Set(),nb:new Set(),weak:true,edge:true,full:false};ppl.push(p);}
+    // edge: 사진의 맨 위·맨 아래 줄에서만 읽혔다(가려지거나 흐려져 글자가 틀리기 쉬운 자리). full: 소개 줄까지 온전히 보인 적이 있다
+    if(ri>0&&ri<rows.length-1)p.edge=false;if(r.dy!=null)p.full=true;
     if(!p.yy)p.yy=r.yy;p.votes+=r.votes||1;p.ph.add(pi);if(!r.weak)p.weak=false;if(r.g)p.gs[r.g]=(p.gs[r.g]||0)+1;
     // 바로 위·아래 줄의 사람 (겹쳐 찍은 두 사진에서 같은 사람은 위아래 사람도 같다)
     [rows[ri-1],rows[ri+1]].forEach(x=>{if(x)p.nb.add(key(x));});
@@ -1924,9 +1939,9 @@ function photoPeople(photos){
   //  · 그 밖에는 둘 다 남긴다 (목록에서 「한 글자만 다릅니다」라고 알려 준다)
   const one=(a,b)=>a.length===b.length&&[...a].filter((ch,i)=>ch!==b[i]).length===1;
   const out=[];
-  ppl.slice().sort((a,b)=>b.votes-a.votes).forEach(p=>{
+  ppl.slice().sort((a,b)=>(b.full-a.full)||b.votes-a.votes).forEach(p=>{
     const q=p.n.length<3?null:out.find(x=>x.yy&&x.yy===p.yy&&one(x.n,p.n)&&![...p.ph].some(i=>x.ph.has(i))
-      &&(p.votes<=1||[...p.nb].some(k=>k&&k!==key(x)&&x.nb.has(k))));
+      &&(p.votes<=1||(p.edge&&!p.full)||[...p.nb].some(k=>k&&k!==key(x)&&x.nb.has(k))));   // 맨 끝줄에서 소개 줄 없이 잘려 읽힌 이름은, 다른 사진에 온전히 나온 한 글자 다른 이름과 같은 사람이다
     if(q){q.votes+=p.votes;p.ph.forEach(i=>q.ph.add(i));p.nb.forEach(k=>q.nb.add(k));if(!p.weak)q.weak=false;Object.keys(p.gs).forEach(g=>{q.gs[g]=(q.gs[g]||0)+p.gs[g];});}else out.push(p);
   });
   out.sort((a,b)=>ppl.indexOf(a)-ppl.indexOf(b));
