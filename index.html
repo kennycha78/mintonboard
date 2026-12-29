@@ -231,6 +231,7 @@ const ffWant=(S,T,id)=>!!S.mem[id]&&sx(S.mem[id])==='F'&&ffFirst(S)&&!!T.gOn&&T.
 
 // ── 운영진이 적어 둔 규칙 (S.rules, 설정의 「규칙」 칸) ──
 // k:'no' 두 사람(a·b)이 같은 게임에 들지 않게 · 'nopar' 같은 팀이 되지 않게 · 'nomix' 그 사람(a)은 남녀가 섞인 게임에 들지 않게
+//   'with' 두 사람(a·b)을 오늘 n게임은 같은 팀으로 (부부·친구·처음 온 사람) — activePairs 가 채울 때까지 짝으로 내놓는다
 const rulesOf=S=>Array.isArray(S.rules)?S.rules:[];
 const noMix=(S,id)=>rulesOf(S).some(r=>r.k==='nomix'&&r.a===id);
 // 이 네 사람(q: 앞 둘이 한 팀)이 규칙을 몇 개 어기는지
@@ -238,6 +239,7 @@ function breaks(q,S){
   const R=rulesOf(S);if(!R.length)return 0;
   const m=q.filter(id=>sx(S.mem[id])==='M').length,mixed=m>0&&m<4;let n=0;
   for(const r of R){
+    if(r.k==='with')continue;          // 「같이 치기」는 막는 규칙이 아니다 (activePairs 가 짝으로 내놓는다)
     const ia=q.indexOf(r.a);if(ia<0)continue;
     if(r.k==='nomix'){if(mixed)n++;continue;}
     const ib=q.indexOf(r.b);if(ib<0)continue;
@@ -288,8 +290,15 @@ function busyIds(S){
 }
 
 function activePairs(S,T){
-  if(S.mode!=='m')return [];
-  return S.pairs.filter(([a,b])=>(T.par[pk(a,b)]||0)<S.pairTarget);
+  const out=S.mode==='m'?S.pairs.filter(([a,b])=>(T.par[pk(a,b)]||0)<S.pairTarget):[];
+  // 규칙 「같이 치기」: 둘 다 와 있고(쉬는 중 아님) 아직 n게임을 같은 팀으로 못 쳤으면 짝이다. 한 사람은 한 번에 한 짝만
+  const here=id=>!!S.mem[id]&&!!S.present[id]&&S.present[id].on&&!S.present[id].rest,used=new Set();out.forEach(p=>p.forEach(id=>used.add(id)));
+  rulesOf(S).forEach(r=>{
+    if(r.k!=='with'||!here(r.a)||!here(r.b)||used.has(r.a)||used.has(r.b))return;
+    if((T.par[pk(r.a,r.b)]||0)>=Math.max(1,+r.n||1))return;
+    const p=[r.a,r.b];p.rule=true;out.push(p);used.add(r.a);used.add(r.b);
+  });
+  return out;
 }
 
 // 게임 하나에 매기는 벌점의 무게 (낮을수록 좋은 게임). 가짜 회원으로 여러 상황 × 30일을 돌려 보며 맞춘 값이다.
@@ -312,6 +321,8 @@ const WT={
   hold:15*60000,                   // 여복을 기다리게 두는 가장 긴 시간. 이보다 오래 기다린 여자는 혼복으로라도 넣는다
   holdM:1,                         // 남자도 기다리는 남자가 넷이 안 되면 맨 앞에서 건너뛴다(여자를 혼복으로 끌고 가지 않게)
   fpool:7,                         // 맨 앞사람과 같은 성별을 줄 뒤에서 불러와 고를 수 있게 하는 수(맨 앞사람 포함)
+  withw:300,                       // 규칙 「같이 치기」의 두 사람을 떼어 놓는 게임 (한 사람만 넣거나 상대 팀으로 넣을 때)
+  away:5*60000,                    // 「잠시 비움」은 이만큼 지나면 저절로 돌아온다 (기다리던 순서 그대로)
   ban:1000,                        // 운영진이 적어 둔 규칙을 어기는 게임 (규칙 하나당). 다른 길이 하나라도 있으면 짜이지 않는다
   odd:170,                         // 남3·여1(여3·남1), 남남 대 여여 — 다른 길이 없을 때만
   rest:40,                         // 방금 게임이 끝난 사람을 쉬지 않고 바로 또 넣을 때 (한 사람당). 기다리던 사람이 먼저다.
@@ -348,7 +359,9 @@ function cost(q,S,T,rank,minE,pairs,noise){
     else c+=WT.odd;
   }else if(m===1||m===3)c+=WT.odd;
   //    여자 회원은 여복이 먼저: 여복이 아닌 게임에 들어가는 여자마다 벌점 (여복을 짤 수 없는 날·오래 기다린 사람은 빼고)
-  if(m>0&&m<4)q.forEach(id=>{if(ffWant(S,T,id))c+=WT.fmix;});
+  //    (규칙 「같이 치기」의 두 사람이 한 팀으로 든 게임은 빼고 — 부부가 같이 치려면 혼복이어야 한다)
+  const tog2=pairs.some(p=>{if(!p.rule)return false;const ia=q.indexOf(p[0]),ib=q.indexOf(p[1]);return ia>=0&&ib>=0&&(ia<2)===(ib<2);});
+  if(m>0&&m<4&&!tog2)q.forEach(id=>{if(ffWant(S,T,id))c+=WT.fmix;});
   //    운영진이 적어 둔 규칙(누구와 누구는 같이 안 치게, 누구는 혼복 제외)
   c+=breaks(q,S)*WT.ban;
   // 5) 같은 사람과 겹치지 않게: 오늘 만난 횟수가 많을수록, 같은 파트너일수록, 바로 앞 게임에서 만났을수록
@@ -365,10 +378,11 @@ function cost(q,S,T,rank,minE,pairs,noise){
     if(P[a].staff&&!P[b].staff)c+=Math.max(0,G[b]-1)*2;
   });
   // 7) 시합모드: 지정 파트너는 함께, 따로 치지 않게
-  pairs.forEach(([a,b])=>{
-    const ia=q.indexOf(a),ib=q.indexOf(b);
-    if((ia<0)!==(ib<0))c+=40;
-    else if(ia>=0&&(ia<2)!==(ib<2))c+=40;
+  pairs.forEach(p=>{
+    const [a,b]=p,ia=q.indexOf(a),ib=q.indexOf(b);
+    const w=p.rule?WT.withw:40;
+    if((ia<0)!==(ib<0))c+=w;
+    else if(ia>=0&&(ia<2)!==(ib<2))c+=w;
   });
   if(noise)c+=Math.random()*noise;
   return c;
@@ -417,7 +431,8 @@ function makeGame(S,opt={}){
   const free=id=>{const b=mate(id);return !b||av.includes(b);};
   // 같은 성별 게임을 기다릴 사람: 지금 기다리는 같은 성별이 넷이 안 되면(나머지는 치는 중) 맨 앞이어도 건너뛴다
   const nAv={M:0,F:0};av.forEach(id=>nAv[sx(S.mem[id])]++);
-  const held=id=>nAv[sx(S.mem[id])]<4&&sameWait(S,T,id);
+  const ruleMate=id=>pairs.some(p=>p.rule&&p.includes(id));     // 「같이 치기」 짝이 남은 사람은 여복을 기다리지 않는다
+  const held=id=>nAv[sx(S.mem[id])]<4&&sameWait(S,T,id)&&!ruleMate(id);
   let head=pool.find(id=>free(id)&&!held(id));
   if(head==null){
     // 기다리는 사람이 모두 그런 사람뿐: 다음 게임을 미리 짜는 것이면 짜지 않고 둔다(코트가 끝나면 사람이 늘어 여복·남복이 된다).
@@ -438,7 +453,7 @@ function makeGame(S,opt={}){
     }
   }
   // 미리 짜는 다음 게임에는, 여복(남복)을 기다릴 사람을 혼복·남3여1 로 묶어 두지 않는다
-  if(opt.soft&&best){const g0=sx(S.mem[best[0]]);if(best.some(id=>sx(S.mem[id])!==g0)&&best.some(held))return null;}
+  if(opt.soft&&best&&!best.some(ruleMate)){const g0=sx(S.mem[best[0]]);if(best.some(id=>sx(S.mem[id])!==g0)&&best.some(held))return null;}
   // 규칙을 어기는 게임밖에 못 골랐으면(맨 앞사람이 규칙에 걸린 사람): 그 사람을 빼고 한 번 더 짠다.
   // 그래도 못 짜면 미리 짜는 다음 게임은 비워 두고, 빈 코트를 채울 때만 어쩔 수 없이 그대로 낸다(운영진이 이름을 눌러 바꿀 수 있다)
   if(best&&breaks(best,S)){
@@ -519,6 +534,7 @@ function fillCourt(S,i,now){
 
 // 빈 코트 여러 개 채우기: 미리 짜둔 다음 게임부터 넣고, 모자라면 한꺼번에 짠다
 function fillMany(S,idx,now){
+  relAway(S,now);
   idx=idx.filter(i=>i<S.nC&&!S.courts[i]);
   idx.forEach(i=>{if(S.queue.length)S.courts[i]={p:S.queue.shift(),t:now};});
   const rest=idx.filter(i=>!S.courts[i]);
@@ -537,6 +553,7 @@ function startGames(S,now){
 const sameAgain=(n,p)=>!!n&&n.filter(id=>p.includes(id)).length>=3;
 
 function endCourt(S,i,now){
+  relAway(S,now);
   const g=S.courts[i];if(!g)return;
   S.hist.push({p:g.p,c:i,t:g.t,e:now});
   g.p.forEach(id=>{if(S.present[id])S.present[id].wait=now;});
@@ -605,22 +622,41 @@ function catchUp(S,id){
 }
 // 출석 (퇴장했다 다시 온 사람 포함)
 function doIn(S,id,now){
+  relAway(S,now);
   const r=S.present[id];
   if(r){r.on=true;r.rest=false;r.wait=now;catchUp(S,id);}else checkIn(S,id,now);
   relHold(S,now);refill(S);
 }
 // 오늘 귀가: 치는 중이면 다른 사람으로 바꾸고, 다음 게임에 들어 있었으면 그 게임을 다시 짠다
 function setOut(S,id,now){
+  relAway(S,now);
   const r=S.present[id];if(!r||!r.on)return;
-  subOut(S,id,now);r.on=false;dropFromQueue(S,id);
+  subOut(S,id,now);r.on=false;if(r.away!==undefined)delete r.away;dropFromQueue(S,id);
   relHold(S,now);refill(S);
 }
 // 잠시 쉬기 / 다시 들어가기
 function setRest(S,id,v,now){
+  relAway(S,now);
   const r=S.present[id];if(!r||!r.on)return;
-  if(v){if(r.rest)return;subOut(S,id,now);r.rest=true;dropFromQueue(S,id);}
-  else{if(!r.rest)return;r.rest=false;r.wait=now;catchUp(S,id);}
+  if(v){if(r.rest){if(r.away!==undefined)delete r.away;return;}subOut(S,id,now);r.rest=true;dropFromQueue(S,id);}
+  else{if(!r.rest)return;r.rest=false;
+    // 잠시 비웠던 사람은 기다리던 순서 그대로 돌아온다. 쉬었던 사람은 지금부터 다시 기다린다
+    if(r.away!==undefined)delete r.away;else{r.wait=now;catchUp(S,id);}}
   relHold(S,now);refill(S);
+}
+// 잠시 비움(화장실·통화): 게임에서 빼고 다른 사람을 넣는다. WT.away 가 지나면 저절로 돌아오고, 기다리던 순서는 그대로다
+function setAway(S,id,now){
+  relAway(S,now);
+  const r=S.present[id];if(!r||!r.on||r.rest)return;
+  subOut(S,id,now);r.rest=true;r.away=now;dropFromQueue(S,id);
+  relHold(S,now);refill(S);
+}
+// 잠시 비운 지 WT.away 가 지난 사람을 돌려놓는다 (판을 바꾸는 동작마다 먼저 부른다)
+function relAway(S,now){
+  let n=0;
+  Object.keys(S.present||{}).forEach(id=>{const r=S.present[id];
+    if(r&&r.away!==undefined&&(!r.on||!r.rest||now-r.away>=WT.away)){if(r.on&&r.rest){r.rest=false;n++;}delete r.away;}});
+  return n;
 }
 // 어느 게임의 몇 번째 자리에 있는지. key 는 그 게임을 알아보는 값 (코트: 코트 번호와 시작 시각, 다음 게임: 네 사람)
 const qkey=q=>q.slice().sort().join(',');
@@ -688,11 +724,13 @@ function fix(){
   ['present','hold'].forEach(k=>{if(!obj(S[k]))S[k]={};});
   // 오늘 올 사람(S.exp: 밴드 참가자로 올려 둔 사람)과 운영진이 적어 둔 규칙(S.rules). 쓴 적이 없으면 칸 자체를 만들지 않는다(옛 판이 저장한 자료와 똑같이 남게)
   if(S.exp!==undefined){if(!obj(S.exp))delete S.exp;else Object.keys(S.exp).forEach(k=>{if(S.exp[k])S.exp[k]=1;else delete S.exp[k];});}
-  if(S.rules!==undefined)S.rules=(Array.isArray(S.rules)?S.rules:[]).filter(r=>obj(r)&&typeof r.a==='string'&&(r.k==='nomix'||((r.k==='no'||r.k==='nopar')&&typeof r.b==='string'&&r.b!==r.a))).slice(0,80);
+  if(S.rules!==undefined)S.rules=(Array.isArray(S.rules)?S.rules:[]).filter(r=>obj(r)&&typeof r.a==='string'&&(r.k==='nomix'||((r.k==='no'||r.k==='nopar'||r.k==='with')&&typeof r.b==='string'&&r.b!==r.a))).slice(0,80);
+  if(S.rules)S.rules.forEach(r=>{if(r.k==='with')r.n=num(r.n,1,1,9);});
   ['courts','queue','hist','pairs'].forEach(k=>{if(!Array.isArray(S[k]))S[k]=[];});
   Object.keys(S.present).forEach(k=>{
     const r=S.present[k];if(!obj(r)){delete S.present[k];return;}
     r.on=!!r.on;r.rest=!!r.rest;r.off=num(r.off,0,0,99);r.wait=num(r.wait,0,0,9e15);
+    if(r.away!==undefined){if(r.on&&r.rest)r.away=num(r.away,0,0,9e15);else delete r.away;}
   });
   // 비워 둔 코트 표시는 '방금 그 코트에서 나온 사람들' 목록이어야 한다
   Object.keys(S.hold).forEach(k=>{if(Array.isArray(S.hold[k]))S.hold[k]=str(S.hold[k]);else delete S.hold[k];});
@@ -1055,7 +1093,7 @@ function render(){
   if(nh!==noteHtml){if(noteHtml!==null)shiftAt=t;noteHtml=nh;$('#note').innerHTML=nh;}
   showFlash();
   $('#hint').innerHTML=sel&&staffMode?(sel.pick?`<div class="hint">${esc(name(sel.id))} 님을 넣을 자리(다음 게임이나 코트의 이름)를 누르세요<button id="cancelSel">취소</button></div>`
-    :`<div class="hint" style="flex-wrap:wrap">${esc(name(sel.id))} 님과 바꿀 사람을 누르세요 (대기 중인 사람도 가능)<button id="cancelSel">취소</button><span>또는</span><button data-sx="rest">잠시 쉬기</button><button data-sx="out">오늘 귀가</button><button data-sex="${esc(sel.id)}" data-v="${S.mem[sel.id]&&S.mem[sel.id].gender==='F'?'F':'M'}">${S.mem[sel.id]&&S.mem[sel.id].gender==='F'?'여 → 남자로 바꾸기':'남 → 여자로 바꾸기'}</button><button data-fix="${esc(sel.id)}">이름·급수 고치기</button><span>오늘 게임 수</span>${adjBtns(sel.id)}</div>`):'';
+    :`<div class="hint" style="flex-wrap:wrap">${esc(name(sel.id))} 님과 바꿀 사람을 누르세요 (대기 중인 사람도 가능)<button id="cancelSel">취소</button><span>또는</span><button data-sx="away">잠시 비움</button><button data-sx="rest">쉬기</button><button data-sx="out">오늘 귀가</button><button data-sex="${esc(sel.id)}" data-v="${S.mem[sel.id]&&S.mem[sel.id].gender==='F'?'F':'M'}">${S.mem[sel.id]&&S.mem[sel.id].gender==='F'?'여 → 남자로 바꾸기':'남 → 여자로 바꾸기'}</button><button data-fix="${esc(sel.id)}">이름·급수 고치기</button><span>오늘 게임 수</span>${adjBtns(sel.id)}</div>`):'';
   if(!go&&staffMode){
     // 게임을 짜기 전: 전체 회원을 보여 주고, 온 사람 이름을 눌러 출석
     // 밴드 참가자를 「오늘 올 사람」으로 올려 두었으면 그 사람들(과 이미 출석한 사람)만 보여 준다. 회원이 150명이어도 오늘 올 사람만 보면 된다
@@ -1108,7 +1146,7 @@ function render(){
   eb.innerHTML=!late.length&&go&&justAll?`<h2>모두 출석시켰습니다</h2><div class="row"><button id="undo2">방금 누른 것 되돌리기</button></div>`:late.length?`<h2>아직 안 온 사람 <span>${late.length}명 · 오면 이름을 누르세요</span></h2>
     <div class="wait">${late.map(id=>`<button class="mb" data-att="${esc(id)}" data-on="0"><span>${esc(name(id))}</span><small>${esc(S.mem[id].grade)}</small></button>`).join('')}</div>
     <div class="row"><button class="fill" id="allIn">아직 안 온 ${late.length}명 전부 출석</button>${undo.length?'<button id="undo2">방금 누른 것 되돌리기</button>':''}</div>`:'';
-  $('#rest').innerHTML=rs.map(id=>chip(id,'r',0,0,T)).join('');
+  $('#rest').innerHTML=rs.map(id=>{const c=chip(id,'r',0,0,T),a=S.present[id].away;return a!==undefined?c.replace('</small>',` · 잠시 비움 ${Math.max(0,Math.ceil((WT.away-(t-a))/60000))}분 뒤 돌아옴</small>`):c;}).join('');
   if(panel)openPanel(panel,true);
 }
 
@@ -2127,18 +2165,23 @@ function openPanel(p,keep){
     <div class="row">운영진 화면 비밀번호 <input id="pin" autocomplete="off" value="${esc(S.pin||'0')}" style="width:120px"> (회원용 화면에서 「운영진」을 누를 때 넣는 것. 구글시트 비밀번호와는 별개)</div>
     <div class="row"><button class="pri" id="setSave">적용</button><button id="reAll">다음 게임 전부 다시 짜기</button></div>
     <h3>규칙 (사람을 정해서)</h3>
-    <p>한 줄에 하나씩 적고 「규칙 넣기」를 누르세요. 이름은 회원 명단의 글자 그대로 적습니다. 마감해도 남고, 지우기 전까지 매번 반영합니다. 읽을 수 있는 것은 아래 세 가지 꼴입니다.</p>
-    <p style="font-size:14px;color:var(--mut)">홍길동은 김영희와 치지 않게 → 두 사람을 같은 게임에 넣지 않음 · 홍길동과 김영희는 같은 팀 안 되게 → 상대 팀으로는 만남 · 김영희는 혼복 제외 → 남녀가 섞인 게임에 넣지 않음(여복을 못 짜는 동안은 기다림)</p>
-    <textarea id="ruleIn" style="min-height:70px" placeholder="홍길동은 김영희와 치지 않게&#10;김영희는 혼복 제외">${esc($('#ruleIn')?.value||'')}</textarea>
+    <p>규칙을 고르고 이름을 적은 뒤 「규칙 넣기」를 누르세요. 마감해도 남고, 지우기 전까지 모임마다 반영합니다.</p>
+    <div class="row"><select id="rk">${RULE_K.map(([k,t])=>`<option value="${k}"${k===ruleK?' selected':''}>${t}</option>`).join('')}</select>
+      <input id="ra" list="rnames" autocomplete="off" placeholder="이름" style="flex:1 1 120px" value="${esc($('#ra')?.value||'')}">
+      <input id="rb" list="rnames" autocomplete="off" placeholder="상대 이름" style="flex:1 1 120px${ruleK==='nomix'?';display:none':''}" value="${esc($('#rb')?.value||'')}">
+      <span id="rnw" style="${ruleK==='with'?'':'display:none'}"><input id="rn" type="number" min="1" max="9" value="${esc($('#rn')?.value||'1')}" style="width:70px">게임</span>
+      <datalist id="rnames">${[...new Set(M.filter(m=>!m.guest).map(m=>m.name))].sort((a,b)=>a.localeCompare(b,'ko')).map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>
+    <p id="rhelp" style="font-size:14px;color:var(--mut)">${RULE_HELP[ruleK]}</p>
     <div class="row"><button class="pri" id="ruleAdd">규칙 넣기</button><span id="ruleMsg" style="flex:1 1 220px;font-weight:700">${esc(ruleNote)}</span></div>
-    ${(S.rules||[]).filter(x=>S.mem[x.a]&&(x.k==='nomix'||S.mem[x.b])).map(x=>`<div class="row"><span style="flex:1 1 200px">${esc(x.k==='nomix'?`${name(x.a)}: 혼복 제외`:`${name(x.a)} · ${name(x.b)}: ${x.k==='no'?'같은 게임에 넣지 않음':'같은 팀으로 넣지 않음'}`)}</span><button data-rdel="${esc(x.k+'|'+x.a+'|'+(x.b||''))}">지우기</button></div>`).join('')||'<p style="font-size:14px;color:var(--mut)">아직 넣은 규칙이 없습니다.</p>'}
+    ${(S.rules||[]).filter(x=>S.mem[x.a]&&(x.k==='nomix'||S.mem[x.b])).map(x=>`<div class="row"><span style="flex:1 1 200px">${esc(x.k==='nomix'?`${name(x.a)}: 혼복 제외`:`${name(x.a)} · ${name(x.b)}: ${x.k==='no'?'같은 코트에 안 넣기':x.k==='with'?`같은 팀으로 ${x.n||1}게임`:'같은 팀으로 넣지 않음'}`)}</span><button data-rdel="${esc(x.k+'|'+x.a+'|'+(x.b||''))}">지우기</button></div>`).join('')||'<p style="font-size:14px;color:var(--mut)">아직 넣은 규칙이 없습니다.</p>'}
     <h3>오늘 모임 마감</h3><p>출석, 코트, 기록을 비우고 게스트를 명단에서 뺍니다. 회원 명단은 그대로 남습니다. 모임이 끝나면 꼭 눌러 주세요.</p>
     <div class="row"><button class="danger" id="endDay">${confirmEnd?'정말 마감합니다 (한 번 더 누르기)':'오늘 모임 마감'}</button></div>`;
   }
   if(p.startsWith('who:')){
     const id=p.slice(4),r=S.present[id];
     h=`<h2>${esc(name(id))} ${close}</h2><div class="sheet">
-      ${r.rest?`<button class="pri" data-x="back">다시 게임 들어가기</button>`:`<button data-x="rest">잠시 쉬기 (게임에서 빼기)</button>`}
+      ${r.rest?`<button class="pri" data-x="back">${r.away!==undefined?'돌아옴 (기다리던 순서 그대로 들어가기)':'다시 게임 들어가기'}</button>`
+        :`<button data-x="away">잠시 비움 (화장실·통화 — 다른 사람을 대신 넣고, 5분 뒤 순서 그대로 돌아옴)</button><button data-x="rest">쉬기 (다시 들어가기를 누를 때까지 게임에서 빼기)</button>`}
       <button data-x="out">오늘 귀가 (퇴장)</button>
       ${r.rest?'':`<button data-x="pick">이 사람을 게임에 넣기 (바꿀 자리 고르기)</button>`}
       ${sexBtn(id)}</div>
@@ -2163,7 +2206,20 @@ function openPanel(p,keep){
   if(fe){fe.focus();try{if(caret)fe.setSelectionRange(caret[0],caret[1]);else if(fe.setSelectionRange&&fe.value!=null)fe.setSelectionRange(fe.value.length,fe.value.length);}catch(x){}}
 }
 // 규칙 글 읽기: 줄마다 명단의 이름을 찾고(긴 이름부터), 남은 글에서 무슨 규칙인지 본다. 게임판 안에는 Claude 가 없어 정해진 꼴만 읽는다
-let ruleNote='',allInOp=null;
+let ruleNote='',allInOp=null,ruleK='no';
+const RULE_K=[['no','같은 코트에 안 넣기'],['with','같이 치기'],['nomix','혼복 제외']];
+const RULE_HELP={no:'두 사람을 같은 코트에 넣지 않습니다. 같은 팀으로도, 상대 팀으로도 만나지 않습니다.',
+  with:'두 사람을 적은 게임 수만큼 같은 팀으로 짭니다(부부·친구·처음 온 사람). 모임마다 그만큼씩입니다.',
+  nomix:'그 사람을 남녀가 섞인 게임에 넣지 않습니다. 같은 성별 넷이 모일 때까지 기다립니다.'};
+// 규칙 칸에 적은 이름 → 회원. 이름이 같은 회원이 여럿이면 출생연도를 붙여 적는다(홍길동78)
+function ruleWho(txt){
+  const m=/^\s*([가-힣A-Za-z]+)\s*\(?(\d{4}|\d{2})?\)?\s*$/.exec(String(txt||''));if(!m)return {why:'이름을 적어 주세요'};
+  let c=M.filter(x=>!x.guest&&x.name===m[1]);if(!c.length)c=M.filter(x=>x.name===m[1]);
+  if(m[2]){const by=parseBy(m[2]);c=c.filter(x=>+x.by===by);}
+  if(!c.length)return {why:`「${m[1]}${m[2]||''}」 명단에 없는 이름입니다`};
+  if(c.length>1)return {why:`「${m[1]}」 이름이 같은 회원이 여럿입니다. 출생연도를 붙여 적어 주세요 (${m[1]}${String(c[0].by||'78').slice(-2)})`};
+  return {id:c[0].id};
+}
 function readRules(text){
   const ok=[],bad=[],names=[...new Set(M.map(m=>m.name))].filter(n=>n.length>=2).sort((a,b)=>b.length-a.length);
   String(text||'').split(/\n|[.;]/).map(l=>l.trim()).filter(Boolean).forEach(line=>{
@@ -2288,7 +2344,7 @@ document.addEventListener('click',e=>{
     if(!sample)persist();render();return;}
   if(b.id==='cancelSel'){sel=null;render();return;}
   if(d.sx&&sel){const id=sel.id,x=d.sx;sel=null;
-    act(()=>{if(x==='rest')setRest(S,id,true,at);else setOut(S,id,at);});return;}
+    act(()=>{if(x==='rest')setRest(S,id,true,at);else if(x==='away')setAway(S,id,at);else setOut(S,id,at);});return;}
   if(d.end){
     const i=+d.end,g=S.courts[i];if(!g)return;
     // 단추에 적혀 있던 게임(화면에 보이던 게임)이 지금 그 코트의 게임이 아니면 누르지 않은 것으로 한다
@@ -2342,7 +2398,7 @@ document.addEventListener('click',e=>{
     const id=(panel||'').slice(4),x=d.x;
     if(x==='pick'){closePanel();sel={pick:true,id};render();return;}
     closePanel();
-    act(()=>{if(x==='rest')setRest(S,id,true,at);else if(x==='back')setRest(S,id,false,at);else if(x==='out')setOut(S,id,at);});return;
+    act(()=>{if(x==='rest')setRest(S,id,true,at);else if(x==='away')setAway(S,id,at);else if(x==='back')setRest(S,id,false,at);else if(x==='out')setOut(S,id,at);});return;
   }
   if(b.id==='allIn'){
     // 화면에 보이던 '아직 안 온 사람'을 모두 출석시킨다 (그 사이 다른 기기가 출석시킨 사람은 건너뛴다). 잘못 눌렀으면 「되돌리기」
@@ -2350,11 +2406,18 @@ document.addEventListener('click',e=>{
     if(act(()=>ids.forEach(id=>{if(S.mem[id]&&!S.present[id])doIn(S,id,at);}))){allInOp=undo[undo.length-1].op;render();flash(`${ids.length}명을 출석시켰습니다. 잘못 눌렀으면 「방금 누른 것 되돌리기」를 누르세요.`);}
     return;}
   if(b.id==='ruleAdd'){
-    const box=$('#ruleIn'),r=readRules(box.value);
-    const key=x=>x.k+'|'+[x.a,x.b||''].sort().join('|');
-    if(r.ok.length&&!held())act(()=>{S.rules=S.rules||[];const have=new Set(S.rules.map(key));r.ok.forEach(x=>{if(!have.has(key(x))){have.add(key(x));S.rules.push(x);}});S.queue=[];refill(S);});
-    box.value=r.bad.map(x=>x.line).join('\n');
-    ruleNote=(r.ok.length?`규칙 ${r.ok.length}개를 넣었습니다. 다음 게임부터 반영합니다.`:'')+(r.bad.length?` 알아듣지 못한 줄은 남겨 두었습니다: ${r.bad.map(x=>x.why).join(' / ')}`:'');
+    const k=RULE_K.some(x=>x[0]===$('#rk').value)?$('#rk').value:'no';ruleK=k;
+    const A=ruleWho($('#ra').value),B=k==='nomix'?{}:ruleWho($('#rb').value),n=Math.min(9,Math.max(1,Math.round(+$('#rn').value)||1));
+    const why=A.why||B.why||(k!=='nomix'&&A.id===B.id?'서로 다른 두 사람을 적어 주세요':'');
+    if(why){ruleNote=why;openPanel('set',true);return;}
+    if(held())return;
+    const x=k==='nomix'?{k,a:A.id}:k==='with'?{k,a:A.id,b:B.id,n}:{k,a:A.id,b:B.id};
+    const key=r=>r.k+'|'+[r.a,r.b||''].sort().join('|');
+    // 같은 두 사람의 「안 넣기」와 「같이 치기」는 함께 둘 수 없다: 나중에 넣은 것이 남는다
+    const clash=r=>!!x.b&&!!r.b&&key({k:'',a:r.a,b:r.b})===key({k:'',a:x.a,b:x.b})&&(r.k==='with')!==(x.k==='with');
+    act(()=>{S.rules=(S.rules||[]).filter(r=>key(r)!==key(x)&&!clash(r));S.rules.push(x);S.queue=[];refill(S);});
+    $('#ra').value='';$('#rb').value='';
+    ruleNote='규칙을 넣었습니다. 다음 게임부터 반영합니다.';
     openPanel('set',true);return;}
   if(d.rdel!==undefined){const k=d.rdel;act(()=>{S.rules=(S.rules||[]).filter(x=>x.k+'|'+x.a+'|'+(x.b||'')!==k);});ruleNote='';openPanel('set',true);return;}
   if(d.att){
@@ -2441,6 +2504,8 @@ document.addEventListener('change',e=>{
   if(t.id==='attPhoto'){const fs=[...t.files];t.value='';if(staffMode)readPhotos(fs);return;}
   // 선택 칸에서 값을 골랐으면 고르는 창은 닫힌 것이다
   if(t.tagName==='SELECT')pickAt=0;
+  // 규칙 종류를 바꾸면 필요한 칸만 보인다
+  if(t.id==='rk'){ruleK=t.value;const rb=$('#rb'),rw=$('#rnw'),rh=$('#rhelp');if(rb)rb.style.display=ruleK==='nomix'?'none':'';if(rw)rw.style.display=ruleK==='with'?'':'none';if(rh)rh.textContent=RULE_HELP[ruleK]||'';return;}
   if(t.dataset&&t.dataset.ed){
     if(!staffMode)return;
     // 지금 받을 수 없는 때면 고친 칸을 원래 값으로 돌려 놓는다
